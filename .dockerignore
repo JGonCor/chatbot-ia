@@ -1,0 +1,12 @@
+node_modules
+dist
+data
+legacy
+logs
+.wwebjs_auth
+.wwebjs_cache
+.git
+.env
+*.log
+wordpress-plugin
+examples/*/images

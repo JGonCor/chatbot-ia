@@ -1,0 +1,69 @@
+{
+  "business": {
+    "name": "Tienda Ejemplo",
+    "description": "Tienda de tecnología y electrodomésticos con venta en tienda física y en línea. (Reemplaza este texto con la descripción del negocio).",
+    "industry": "Comercio minorista de tecnología",
+    "website": "https://www.ejemplo.com",
+    "phone": "+57 300 000 0000",
+    "email": "ventas@ejemplo.com",
+    "country": "Colombia",
+    "currency": "COP",
+    "language": "es",
+    "timezone": "America/Bogota",
+    "hours": "Lunes a sábado de 8:00 a. m. a 7:00 p. m. Domingos y festivos de 9:00 a. m. a 2:00 p. m.",
+    "locations": [
+      {
+        "name": "Sede principal",
+        "address": "Calle 1 # 2 - 3, Centro",
+        "city": "Bogotá",
+        "hours": "Lunes a sábado 8:00 a. m. – 7:00 p. m.",
+        "mapsUrl": ""
+      }
+    ],
+    "paymentMethods": ["Efectivo", "Tarjeta débito y crédito", "Transferencia bancaria", "Nequi", "Daviplata"],
+    "shipping": "Envíos a todo el país. Entregas locales en 24 horas; otras ciudades de 2 a 5 días hábiles.",
+    "rules": [
+      "Para compras a crédito el cliente debe ser mayor de edad y presentar su documento de identidad.",
+      "No ofrezcas descuentos ni promociones que no estén en la información del negocio; de eso se encarga un asesor.",
+      "Las garantías se gestionan con un asesor presentando la factura de compra."
+    ],
+    "advisors": [
+      { "name": "Asesor 1", "phone": "", "active": true, "notes": "Agrega aquí el número en formato 573001234567" }
+    ]
+  },
+  "bot": {
+    "assistantName": "Sofía",
+    "tone": "amable, cercano y profesional",
+    "welcomeMessage": "¡Hola! 👋 Soy Sofía, la asistente virtual de Tienda Ejemplo. ¿En qué te puedo ayudar hoy?",
+    "quickReplies": ["Ver productos", "Formas de pago", "Ubicación y horarios", "Hablar con un asesor"],
+    "showPrices": true,
+    "useEmojis": true,
+    "maxReplyChars": 700,
+    "captureLeads": true,
+    "handoff": {
+      "enabled": true,
+      "mode": "inbox",
+      "strategy": "round_robin",
+      "pauseHours": 12,
+      "triggers": []
+    }
+  },
+  "guardrails": {
+    "mode": "strict",
+    "allowedTopics": ["recomendaciones para elegir un producto", "comparación entre productos del catálogo", "uso básico y cuidado de los productos que vendemos"],
+    "forbiddenTopics": ["política", "religión", "consejos médicos o legales", "productos de la competencia"],
+    "classifier": true,
+    "blockedPatterns": [],
+    "injectionProtection": true
+  },
+  "channels": {
+    "widget": {
+      "enabled": true,
+      "title": "Tienda Ejemplo",
+      "subtitle": "Asistente virtual · responde al instante",
+      "primaryColor": "#4f46e5",
+      "position": "right",
+      "launcherLabel": "¿Te ayudo?"
+    }
+  }
+}

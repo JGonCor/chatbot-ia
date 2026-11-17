@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/
+.env
+*.log
+
+# Sesiones y datos del bot anterior
+.wwebjs_auth/
+.wwebjs_cache/
+logs/
+cache/
+legacy/data/
+
+# Imágenes de clientes (se suben desde el panel o se copian localmente)
+examples/*/images/

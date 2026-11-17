@@ -1,0 +1,340 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { getProvider, getTranscriber } from '../ai/index.js';
+import { AiConfigError, type ImagePart } from '../ai/types.js';
+import { catalog } from '../catalog/repository.js';
+import { chatMediaDir } from '../catalog/images.js';
+import { run } from '../db/database.js';
+import {
+  conversations,
+  events,
+  type ChannelId,
+  type Conversation,
+  type Message,
+  type MessageType,
+} from '../conversations/repository.js';
+import { childLogger } from '../logger.js';
+import { settings } from '../settings/store.js';
+import { historyToAgentMessages, runAgent, type TraceEntry } from './agent.js';
+import { allowedDomains, classifyTopic, isTrivialMessage, leaksSystemPrompt, limitLength, preCheck, sanitizeLinks } from './guardrails.js';
+import { buildSystemPrompt } from './prompt.js';
+import type { OutgoingItem, ToolContext } from './tools.js';
+
+const log = childLogger('engine');
+
+export interface IncomingMedia {
+  buffer: Buffer;
+  mimeType: string;
+  filename?: string | null;
+}
+
+export interface IncomingMessage {
+  channel: ChannelId;
+  /** Identificador del contacto en el canal (teléfono en WhatsApp, id de visitante en la web). */
+  externalId: string;
+  name?: string | null;
+  phone?: string | null;
+  type: MessageType;
+  text?: string | null;
+  media?: IncomingMedia | null;
+  externalMessageId?: string | null;
+}
+
+export interface ChannelHandler {
+  /** Envía los elementos al cliente y devuelve el id externo de cada mensaje enviado. */
+  deliver(conv: Conversation, items: OutgoingItem[]): Promise<(string | null)[]>;
+  typing?(conv: Conversation): Promise<void>;
+}
+
+export interface ProcessResult {
+  messages: Message[];
+  trace: TraceEntry[];
+}
+
+const handlers = new Map<ChannelId, ChannelHandler>();
+const batches = new Map<number, { timer: NodeJS.Timeout | null; items: { message: Message; media: IncomingMedia | null }[]; resolvers: ((r: ProcessResult) => void)[] }>();
+const locks = new Map<number, Promise<unknown>>();
+
+export function registerChannel(channel: ChannelId, handler: ChannelHandler): void {
+  handlers.set(channel, handler);
+}
+
+/** IDs de mensajes que envió el bot (para distinguirlos de los que escribe un humano desde el teléfono). */
+const botSentIds = new Set<string>();
+export function wasSentByBot(externalId: string): boolean {
+  return botSentIds.has(externalId);
+}
+
+const MEDIA_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'audio/ogg': '.ogg',
+  'audio/mpeg': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/aac': '.aac',
+  'audio/webm': '.webm',
+  'video/mp4': '.mp4',
+  'application/pdf': '.pdf',
+};
+
+function saveIncomingMedia(media: IncomingMedia): string {
+  const mime = media.mimeType.split(';')[0]!.trim();
+  const ext = MEDIA_EXT[mime] ?? (path.extname(media.filename ?? '') || '.bin');
+  const name = `${new Date().toISOString().slice(0, 10)}-${randomUUID()}${ext}`;
+  fs.writeFileSync(path.join(chatMediaDir, name), media.buffer);
+  return `/api/admin/media/chat/${name}`;
+}
+
+/** Guarda un mensaje del cliente y, si corresponde, programa la respuesta del bot. */
+export async function receive(incoming: IncomingMessage, opts: { debounceMs?: number } = {}): Promise<ProcessResult> {
+  if (incoming.externalMessageId && conversations.hasExternalMessage(incoming.externalMessageId)) {
+    return { messages: [], trace: [{ step: 'duplicado' }] };
+  }
+  const conv = conversations.findOrCreate(incoming.channel, incoming.externalId, { name: incoming.name, phone: incoming.phone });
+  const mediaUrl = incoming.media ? saveIncomingMedia(incoming.media) : null;
+  const message = conversations.addMessage(conv.id, {
+    direction: 'in',
+    author: 'user',
+    type: incoming.type,
+    text: incoming.text ?? null,
+    mediaUrl,
+    externalId: incoming.externalMessageId ?? null,
+  });
+
+  if (!conversations.isBotActive(conv)) return { messages: [], trace: [{ step: 'bot en pausa: atiende un humano' }] };
+
+  const debounceMs = opts.debounceMs ?? settings.get('bot').debounceMs;
+  return new Promise<ProcessResult>((resolve) => {
+    let batch = batches.get(conv.id);
+    if (!batch) {
+      batch = { timer: null, items: [], resolvers: [] };
+      batches.set(conv.id, batch);
+    }
+    batch.items.push({ message, media: incoming.media ?? null });
+    batch.resolvers.push(resolve);
+    if (batch.timer) clearTimeout(batch.timer);
+    const fire = () => {
+      const current = batches.get(conv.id);
+      batches.delete(conv.id);
+      if (!current) return;
+      const prev = locks.get(conv.id) ?? Promise.resolve();
+      const next = prev
+        .catch(() => undefined)
+        .then(() => processBatch(conv.id, current.items))
+        .then(
+          (result) => {
+            // Solo el último mensaje del lote recibe la respuesta; los anteriores quedan vacíos.
+            current.resolvers.forEach((r, i) => r(i === current.resolvers.length - 1 ? result : { messages: [], trace: [] }));
+          },
+          (err: unknown) => {
+            log.error({ err }, 'Error procesando lote');
+            current.resolvers.forEach((r) => r({ messages: [], trace: [{ step: 'error', detail: String(err) }] }));
+          },
+        );
+      locks.set(conv.id, next);
+      void next.finally(() => {
+        if (locks.get(conv.id) === next) locks.delete(conv.id);
+      });
+    };
+    if (debounceMs > 0) batch.timer = setTimeout(fire, debounceMs);
+    else fire();
+  });
+}
+
+function lastBotMessage(convId: number): Message | undefined {
+  const history = conversations.history(convId, 12);
+  return [...history].reverse().find((m) => m.direction === 'out' && m.author === 'bot');
+}
+
+function quickRepliesOf(m: Message | undefined): string[] {
+  if (!m?.meta) return [];
+  try {
+    const meta = JSON.parse(m.meta) as { quickReplies?: string[] };
+    return Array.isArray(meta.quickReplies) ? meta.quickReplies : [];
+  } catch {
+    return [];
+  }
+}
+
+async function processBatch(convId: number, items: { message: Message; media: IncomingMedia | null }[]): Promise<ProcessResult> {
+  const trace: TraceEntry[] = [];
+  const conv = conversations.get(convId);
+  if (!conv) return { messages: [], trace };
+  if (!conversations.isBotActive(conv)) return { messages: [], trace: [{ step: 'bot en pausa' }] };
+
+  const bot = settings.get('bot');
+  const business = settings.get('business');
+  const guardrails = settings.get('guardrails');
+  const ai = settings.get('ai');
+
+  // --- Límites de uso por conversación ---
+  if (conv.channel !== 'test') {
+    const lastMinute = conversations.countIncomingSince(conv.id, new Date(Date.now() - 60_000).toISOString());
+    const lastDay = conversations.countIncomingSince(conv.id, new Date(Date.now() - 86_400_000).toISOString());
+    if (lastDay > guardrails.dailyMessageLimit) {
+      trace.push({ step: 'límite diario alcanzado' });
+      if (lastDay === guardrails.dailyMessageLimit + 1) {
+        events.log('rate_limit', { kind: 'daily', count: lastDay }, conv.id);
+        return { messages: await deliver(conv, [{ type: 'text', text: guardrails.rateLimitReply }]), trace };
+      }
+      return { messages: [], trace };
+    }
+    if (lastMinute > guardrails.rateLimitPerMinute) {
+      events.log('rate_limit', { kind: 'minute', count: lastMinute }, conv.id);
+      trace.push({ step: 'límite por minuto alcanzado' });
+      return { messages: lastMinute === guardrails.rateLimitPerMinute + 1 ? await deliver(conv, [{ type: 'text', text: guardrails.rateLimitReply }]) : [], trace };
+    }
+  }
+
+  const handler = handlers.get(conv.channel);
+  void handler?.typing?.(conv).catch(() => undefined);
+
+  // --- Audios e imágenes ---
+  const images: ImagePart[] = [];
+  const texts: string[] = [];
+  let unreadableAudio = false;
+  for (const { message, media } of items) {
+    if (message.type === 'audio' && media) {
+      const transcriber = bot.audioEnabled ? getTranscriber() : null;
+      if (transcriber) {
+        try {
+          const transcript = await transcriber.transcribe(media.buffer, media.mimeType);
+          if (transcript) {
+            run('UPDATE messages SET text = ? WHERE id = ?', `🎤 ${transcript}`, message.id);
+            texts.push(transcript);
+            trace.push({ step: 'audio transcrito', detail: transcript });
+            continue;
+          }
+        } catch (err) {
+          log.warn({ err }, 'No se pudo transcribir el audio');
+        }
+      }
+      unreadableAudio = true;
+      continue;
+    }
+    if (message.type === 'image' && media && bot.imagesEnabled && ai.vision && media.buffer.length < 5_000_000 && /^image\/(jpeg|png|webp|gif)/.test(media.mimeType)) {
+      images.push({ mimeType: media.mimeType.split(';')[0]!, data: media.buffer.toString('base64') });
+    }
+    if (message.text) texts.push(message.text);
+  }
+
+  let text = texts.join('\n').trim();
+  if (!text && images.length === 0) {
+    const reply = unreadableAudio
+      ? 'Por ahora no puedo escuchar audios 🙏. ¿Me lo puedes escribir?'
+      : 'Por ahora solo puedo leer mensajes de texto 🙏. ¿Me cuentas por escrito qué necesitas?';
+    return { messages: await deliver(conv, [{ type: 'text', text: reply }]), trace };
+  }
+
+  // --- Respuesta a un menú numerado ---
+  const previousBot = lastBotMessage(conv.id);
+  const options = quickRepliesOf(previousBot);
+  const n = Number(text);
+  let menuChoice: string | null = null;
+  if (options.length && Number.isInteger(n) && n >= 1 && n <= options.length) {
+    menuChoice = options[n - 1]!;
+    text = menuChoice;
+    trace.push({ step: 'opción de menú', detail: text });
+  }
+
+  // --- Bienvenida (sin gastar IA) ---
+  const isFirstContact = !previousBot;
+  if (isFirstContact && bot.welcomeMessage && isTrivialMessage(text) && images.length === 0) {
+    trace.push({ step: 'bienvenida' });
+    return { messages: await deliver(conv, [{ type: 'text', text: bot.welcomeMessage, quickReplies: bot.quickReplies }]), trace };
+  }
+
+  // --- Guardarraíles previos ---
+  const pre = preCheck(text, guardrails);
+  if (pre.action === 'reply') {
+    events.log('guardrail', { reason: pre.reason, text: text.slice(0, 300) }, conv.id);
+    trace.push({ step: 'bloqueado', detail: pre.reason });
+    return { messages: await deliver(conv, [{ type: 'text', text: pre.reply }]), trace };
+  }
+
+  try {
+    const provider = getProvider();
+    const decision = await classifyTopic(provider, {
+      text,
+      lastBotMessage: previousBot?.text,
+      business,
+      guardrails,
+      categories: catalog.categories().map((c) => c.category),
+      model: ai.classifierModel || undefined,
+    });
+    if (decision.action === 'reply') {
+      events.log('guardrail', { reason: decision.reason, text: text.slice(0, 300) }, conv.id);
+      trace.push({ step: 'fuera de tema', detail: decision.reason });
+      return { messages: await deliver(conv, [{ type: 'text', text: decision.reply }]), trace };
+    }
+
+    // --- Agente ---
+    const system = buildSystemPrompt({ business, bot, guardrails, channel: conv.channel, customerName: conv.name });
+    const history = conversations.history(conv.id, bot.historyMessages);
+    const messages = historyToAgentMessages(history, images);
+    // Si respondió con el número de una opción del menú, se aclara a la IA qué opción eligió.
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    if (menuChoice && lastUser && lastUser.role === 'user') lastUser.text += `\n(El cliente eligió la opción del menú: "${menuChoice}")`;
+    const ctx: ToolContext = { conversation: conv, outbox: [], sentImages: new Set(), handedOff: false };
+    let reply = await runAgent({ provider, system, messages, ctx, temperature: ai.temperature, maxTokens: ai.maxTokens, trace });
+
+    // --- Guardarraíles posteriores ---
+    if (leaksSystemPrompt(reply, system)) {
+      events.log('guardrail', { reason: 'intento de filtrar instrucciones' }, conv.id);
+      reply = guardrails.blockedReply;
+      ctx.outbox.length = 0;
+    }
+    const sanitized = sanitizeLinks(reply, allowedDomains(business, guardrails, catalog.search(text, { limit: 10 }).map((p) => p.url ?? '')));
+    if (sanitized.removed.length) {
+      events.log('guardrail', { reason: 'enlaces no autorizados eliminados', urls: sanitized.removed }, conv.id);
+      trace.push({ step: 'enlaces eliminados', detail: sanitized.removed });
+    }
+    reply = limitLength(sanitized.text, bot.maxReplyChars);
+
+    const out: OutgoingItem[] = [];
+    if (reply) out.push({ type: 'text', text: reply });
+    out.push(...ctx.outbox);
+    if (out.length === 0) out.push({ type: 'text', text: bot.errorMessage });
+    return { messages: await deliver(conv, out), trace };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log.error({ err: msg, conversation: conv.id }, 'Error generando respuesta');
+    events.log('error', { message: msg }, conv.id);
+    trace.push({ step: 'error', detail: msg });
+    const text = err instanceof AiConfigError && conv.channel === 'test' ? `⚠️ ${msg}` : bot.errorMessage;
+    return { messages: await deliver(conv, [{ type: 'text', text }]), trace };
+  }
+}
+
+/** Envía por el canal y guarda los mensajes salientes del bot. */
+export async function deliver(conv: Conversation, items: OutgoingItem[], author: 'bot' | 'agent' = 'bot'): Promise<Message[]> {
+  const handler = handlers.get(conv.channel);
+  let ids: (string | null)[] = [];
+  if (handler) {
+    try {
+      ids = await handler.deliver(conv, items);
+    } catch (err) {
+      log.error({ err, channel: conv.channel }, 'Error enviando mensaje');
+      events.log('error', { message: `No se pudo enviar por ${conv.channel}: ${err instanceof Error ? err.message : String(err)}` }, conv.id);
+    }
+  }
+  return items.map((item, i) => {
+    const externalId = ids[i] ?? null;
+    if (externalId) {
+      botSentIds.add(externalId);
+      if (botSentIds.size > 5000) botSentIds.delete(botSentIds.values().next().value!);
+    }
+    return conversations.addMessage(conv.id, {
+      direction: 'out',
+      author,
+      type: item.type === 'image' ? 'image' : 'text',
+      text: item.type === 'text' ? item.text : (item.caption ?? null),
+      mediaUrl: item.type === 'image' ? (item.publicPath ?? item.url) : null,
+      externalId,
+      meta: item.type === 'text' && item.quickReplies?.length ? { quickReplies: item.quickReplies } : null,
+    });
+  });
+}

@@ -1,0 +1,24 @@
+services:
+  chatbot:
+    build: .
+    image: chatbot-ia:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /app/data
+      TRUST_PROXY: "1"
+    ports:
+      - "3000:3000"
+    volumes:
+      - chatbot-data:/app/data
+    # Chromium (modo QR) necesita memoria compartida.
+    shm_size: "512mb"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  chatbot-data:

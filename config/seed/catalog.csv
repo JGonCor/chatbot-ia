@@ -1,0 +1,9 @@
+sku,nombre,categoria,marca,precio,moneda,descripcion,etiquetas,imagen,url,disponible,activo
+TV-001,Televisor Smart TV 50" 4K UHD,Televisores,Marca A,1899000,COP,"Pantalla 4K UHD de 50 pulgadas, HDR, Wi-Fi, apps de streaming y control por voz.","tv,televisor,smart tv,pantalla",,,si,si
+TV-002,Televisor Smart TV 32" HD,Televisores,Marca B,899000,COP,"Smart TV HD de 32 pulgadas, ideal para habitaciones. Incluye Netflix y YouTube.","tv,televisor,smart tv",,,si,si
+CEL-001,Celular Modelo X 128 GB,Celulares,Marca C,1199000,COP,"Pantalla de 6.6"", 6 GB de RAM, 128 GB de almacenamiento, cámara de 50 MP y batería de 5000 mAh.","celular,telefono,smartphone",,,si,si
+CEL-002,Celular Modelo Y 256 GB 5G,Celulares,Marca C,1799000,COP,"5G, 8 GB de RAM, 256 GB, pantalla AMOLED 120 Hz y carga rápida de 67 W.","celular,telefono,smartphone,5g",,,si,si
+NEV-001,Nevera No Frost 250 L,Refrigeración,Marca D,1650000,COP,"Nevera No Frost de 250 litros, eficiencia energética A, dispensador de agua.","nevera,refrigerador,nevecon",,,si,si
+LAV-001,Lavadora Carga Superior 18 kg,Lavado,Marca D,1599000,COP,"Lavadora automática de 18 kg con 10 programas de lavado y función de secado por centrifugado.","lavadora",,,si,si
+FRE-001,Freidora de Aire 5 L,Cocina,Marca E,329000,COP,"Freidora de aire digital de 5 litros con 8 programas preestablecidos. Cocina sin aceite.","freidora,air fryer,airfryer",,,si,si
+AUD-001,Parlante Bluetooth 40 W,Audio,Marca F,259000,COP,"Parlante portátil resistente al agua (IPX7), 40 W, 12 horas de batería y luces LED.","parlante,bafle,altavoz,bluetooth",,,no,si
