@@ -100,7 +100,7 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
         { headers: this.headers(false), timeoutMs: 15_000 },
       );
       const account = [info.verified_name, info.display_phone_number].filter(Boolean).join(' · ');
-      const warn = this.cfg.appSecret ? '' : ' ⚠️ Configura el App Secret para verificar la firma de los webhooks.';
+      const warn = this.cfg.appSecret ? '' : ' Configura el App Secret para verificar la firma de los webhooks.';
       this.setState('ready', `${this.mode === 'coexistence' ? 'Coexistencia activa (API + app WhatsApp Business).' : 'API oficial conectada.'} Calidad: ${info.quality_rating ?? 'N/D'}.${warn}`, account);
     } catch (err) {
       this.setState('error', `No se pudo validar la cuenta: ${err instanceof Error ? err.message : String(err)}`);
@@ -282,7 +282,7 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
         break;
       case 'location':
         type = 'location';
-        text = `📍 Ubicación compartida: ${msg.location?.name ?? ''} ${msg.location?.address ?? ''} (${msg.location?.latitude}, ${msg.location?.longitude})`.trim();
+        text = `[Ubicación compartida] ${msg.location?.name ?? ''} ${msg.location?.address ?? ''} (${msg.location?.latitude}, ${msg.location?.longitude})`.trim();
         break;
       case 'reaction':
         return; // Las reacciones no requieren respuesta.

@@ -1,4 +1,4 @@
-import { api, clear, errorMessage, h, setUnauthorizedHandler, withBusy } from './lib.js';
+import { alertBox, api, clear, errorMessage, h, icon, initials, setUnauthorizedHandler, withBusy, type IconName } from './lib.js';
 import { accountPage, leadsPage, logsPage } from './pages/misc.js';
 import { catalogPage } from './pages/catalog.js';
 import { channelsPage } from './pages/channels.js';
@@ -12,26 +12,26 @@ import { connectStream, disconnectStream, runLeave, state, type User } from './s
 interface Route {
   path: string;
   label: string;
-  icon: string;
+  icon: IconName;
   group: string;
   render: (params: URLSearchParams) => Promise<HTMLElement>;
   adminOnly?: boolean;
 }
 
 const ROUTES: Route[] = [
-  { path: 'inicio', label: 'Inicio', icon: '🏠', group: 'Operación', render: overviewPage },
-  { path: 'conversaciones', label: 'Conversaciones', icon: '💬', group: 'Operación', render: inboxPage },
-  { path: 'leads', label: 'Clientes potenciales', icon: '⭐', group: 'Operación', render: leadsPage },
-  { path: 'probar', label: 'Probar el bot', icon: '🧪', group: 'Operación', render: playgroundPage },
-  { path: 'catalogo', label: 'Catálogo', icon: '🛍️', group: 'Contenido', render: catalogPage },
-  { path: 'conocimiento', label: 'Base de conocimiento', icon: '📚', group: 'Contenido', render: knowledgePage },
-  { path: 'negocio', label: 'Negocio', icon: '🏢', group: 'Configuración', render: businessPage },
-  { path: 'asistente', label: 'Asistente', icon: '🤖', group: 'Configuración', render: botPage },
-  { path: 'guardarrailes', label: 'Guardarraíles', icon: '🛡️', group: 'Configuración', render: guardrailsPage },
-  { path: 'ia', label: 'Inteligencia artificial', icon: '🧠', group: 'Configuración', render: aiPage, adminOnly: true },
-  { path: 'canales', label: 'Canales', icon: '📡', group: 'Configuración', render: channelsPage },
-  { path: 'registro', label: 'Registro', icon: '📋', group: 'Sistema', render: logsPage },
-  { path: 'cuenta', label: 'Cuenta y equipo', icon: '👤', group: 'Sistema', render: accountPage },
+  { path: 'inicio', label: 'Inicio', icon: 'layout-dashboard', group: 'Operación', render: overviewPage },
+  { path: 'conversaciones', label: 'Conversaciones', icon: 'messages', group: 'Operación', render: inboxPage },
+  { path: 'leads', label: 'Clientes potenciales', icon: 'user-star', group: 'Operación', render: leadsPage },
+  { path: 'probar', label: 'Probar el bot', icon: 'flask', group: 'Operación', render: playgroundPage },
+  { path: 'catalogo', label: 'Catálogo', icon: 'package', group: 'Contenido', render: catalogPage },
+  { path: 'conocimiento', label: 'Base de conocimiento', icon: 'books', group: 'Contenido', render: knowledgePage },
+  { path: 'negocio', label: 'Negocio', icon: 'building-store', group: 'Configuración', render: businessPage },
+  { path: 'asistente', label: 'Asistente', icon: 'robot', group: 'Configuración', render: botPage },
+  { path: 'guardarrailes', label: 'Guardarraíles', icon: 'shield-check', group: 'Configuración', render: guardrailsPage },
+  { path: 'ia', label: 'Inteligencia artificial', icon: 'sparkles', group: 'Configuración', render: aiPage, adminOnly: true },
+  { path: 'canales', label: 'Canales', icon: 'plug-connected', group: 'Configuración', render: channelsPage },
+  { path: 'registro', label: 'Registro', icon: 'list-details', group: 'Sistema', render: logsPage },
+  { path: 'cuenta', label: 'Cuenta y equipo', icon: 'users', group: 'Sistema', render: accountPage },
 ];
 
 const app = document.getElementById('app')!;
@@ -42,13 +42,55 @@ function parseHash(): { path: string; params: URLSearchParams } {
   return { path: path || 'inicio', params: new URLSearchParams(query ?? '') };
 }
 
+const brand = (subtitle?: string) =>
+  h('div', { class: 'brand' }, h('span', { class: 'brand-logo' }, icon('message-chatbot', 19)), h('div', null, 'Chatbot IA', subtitle ? h('small', null, subtitle) : null));
+
+// ------------------------------------------------------------------ Tema claro / oscuro
+const THEME_KEY = 'chatbot-admin-theme';
+function currentTheme(): 'light' | 'dark' {
+  const forced = document.documentElement.dataset.theme;
+  if (forced === 'light' || forced === 'dark') return forced;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+function applyStoredTheme(): void {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch {
+    /* almacenamiento bloqueado */
+  }
+}
+function themeButton(): HTMLButtonElement {
+  const btn = h('button', { class: 'btn-icon', type: 'button' });
+  const paint = () => {
+    const dark = currentTheme() === 'dark';
+    btn.replaceChildren(icon(dark ? 'sun' : 'moon', 18));
+    btn.title = dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+    btn.setAttribute('aria-label', btn.title);
+  };
+  btn.addEventListener('click', () => {
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* almacenamiento bloqueado */
+    }
+    paint();
+  });
+  paint();
+  return btn;
+}
+applyStoredTheme();
+
 function renderLogin(message?: string): void {
   disconnectStream();
   clear(app);
-  const email = h('input', { type: 'email', id: 'email', autocomplete: 'username', required: true });
+  document.title = 'Iniciar sesión · Chatbot IA';
+  const email = h('input', { type: 'email', id: 'email', autocomplete: 'username', required: true, placeholder: 'nombre@empresa.com' });
   const password = h('input', { type: 'password', id: 'password', autocomplete: 'current-password', required: true });
   const error = h('div');
-  const btn = h('button', { class: 'btn btn-primary', type: 'submit', style: { width: '100%' } }, 'Entrar');
+  const btn = h('button', { class: 'btn btn-primary', type: 'submit', style: { width: '100%', height: '38px' } }, 'Entrar');
   const form = h(
     'form',
     { class: 'stack' },
@@ -66,7 +108,7 @@ function renderLogin(message?: string): void {
         state.user = user;
         renderShell();
       } catch (err) {
-        error.appendChild(h('div', { class: 'alert alert-danger' }, errorMessage(err)));
+        error.appendChild(alertBox('danger', errorMessage(err)));
       }
     });
   });
@@ -76,12 +118,17 @@ function renderLogin(message?: string): void {
       { class: 'login' },
       h(
         'div',
-        { class: 'card' },
-        h('div', { class: 'brand', style: { color: 'inherit', padding: '0 0 12px' } }, h('span', { class: 'brand-logo' }, '💬'), 'Chatbot IA'),
-        h('h1', null, 'Iniciar sesión'),
-        h('p', { class: 'muted', style: { marginBottom: '18px' } }, 'Panel de administración del asistente.'),
-        message ? h('div', { class: 'alert alert-warning', style: { marginBottom: '12px' } }, message) : null,
-        form,
+        { class: 'login-box' },
+        brand(),
+        h(
+          'div',
+          { class: 'card' },
+          h('h1', null, 'Iniciar sesión'),
+          h('p', { class: 'muted', style: { marginBottom: '20px' } }, 'Accede al panel de administración del asistente.'),
+          message ? h('div', { style: { marginBottom: '14px' } }, alertBox('warning', message)) : null,
+          form,
+        ),
+        h('p', { class: 'foot' }, 'Si olvidaste tu contraseña, pide a un administrador que la restablezca.'),
       ),
     ),
   );
@@ -102,36 +149,33 @@ function renderShell(): void {
       group = r.group;
       nav.appendChild(h('div', { class: 'nav-group' }, group));
     }
-    nav.appendChild(h('a', { class: 'nav-link', href: `#/${r.path}`, dataset: { path: r.path } }, h('span', { 'aria-hidden': 'true' }, r.icon), r.label));
+    nav.appendChild(h('a', { class: 'nav-link', href: `#/${r.path}`, dataset: { path: r.path } }, icon(r.icon, 18), h('span', null, r.label)));
   }
+  const logout = h('button', { class: 'btn-icon', type: 'button', title: 'Cerrar sesión', 'aria-label': 'Cerrar sesión' }, icon('logout', 18));
+  logout.addEventListener('click', async () => {
+    await api('/api/auth/logout', { method: 'POST' });
+    state.user = null;
+    renderLogin();
+  });
   sidebar = h(
     'aside',
     { class: 'sidebar' },
-    h('div', { class: 'brand' }, h('span', { class: 'brand-logo' }, '💬'), 'Chatbot IA'),
+    brand('Panel de administración'),
     nav,
     h(
       'div',
       { class: 'sidebar-footer' },
-      h('div', { style: { color: '#fff' } }, state.user?.name ?? ''),
-      h('div', { class: 'muted small' }, state.user?.role === 'admin' ? 'Administrador' : 'Asesor'),
-      h('button', {
-        class: 'nav-link',
-        type: 'button',
-        style: { marginTop: '8px', paddingLeft: '0' },
-        onclick: async () => {
-          await api('/api/auth/logout', { method: 'POST' });
-          state.user = null;
-          renderLogin();
-        },
-      }, '↩ Cerrar sesión'),
+      h('div', { class: 'user-chip' }, h('span', { class: 'avatar' }, initials(state.user?.name ?? state.user?.email ?? '')), h('div', { class: 'who' }, h('strong', null, state.user?.name ?? ''), h('span', null, state.user?.role === 'admin' ? 'Administrador' : 'Asesor'))),
+      themeButton(),
+      logout,
     ),
   );
-  main = h('main', { class: 'main', id: 'main' });
-  const topbar = h('div', { class: 'topbar' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Menú', onclick: () => sidebar.classList.toggle('open') }, '☰'), h('strong', null, 'Chatbot IA'));
+  main = h('div', { class: 'main-inner' });
+  const topbar = h('div', { class: 'topbar' }, h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Menú', onclick: () => sidebar.classList.toggle('open') }, icon('menu-2', 20)), h('span', null, 'Chatbot IA'));
   sidebar.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('a')) sidebar.classList.remove('open');
   });
-  app.appendChild(h('div', { class: 'layout' }, sidebar, h('div', null, topbar, main)));
+  app.appendChild(h('div', { class: 'layout' }, sidebar, h('div', null, topbar, h('main', { class: 'main', id: 'main' }, main))));
   void navigate();
 }
 
@@ -145,7 +189,7 @@ async function navigate(): Promise<void> {
   sidebar.querySelectorAll<HTMLElement>('.nav-link[data-path]').forEach((a) => a.classList.toggle('active', a.dataset.path === route.path));
   const token = ++navToken;
   clear(main);
-  main.appendChild(h('div', { class: 'muted' }, 'Cargando…'));
+  main.appendChild(h('div', { class: 'muted row' }, icon('loader-2', 16), 'Cargando…'));
   try {
     const page = await route.render(params);
     if (token !== navToken) return;
@@ -155,7 +199,7 @@ async function navigate(): Promise<void> {
   } catch (err) {
     if (token !== navToken) return;
     clear(main);
-    main.appendChild(h('div', { class: 'alert alert-danger' }, `No se pudo cargar la sección: ${errorMessage(err)}`));
+    main.appendChild(alertBox('danger', `No se pudo cargar la sección: ${errorMessage(err)}`));
   }
 }
 

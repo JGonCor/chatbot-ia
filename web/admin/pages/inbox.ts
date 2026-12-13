@@ -1,4 +1,4 @@
-import { add, api, clear, confirmDialog, formatDate, h, richText, statusBadge, toast, withBusy } from '../lib.js';
+import { add, alertBox, api, button, clear, confirmDialog, emptyState, formatDate, h, icon, initials, pageHead, richText, statusBadge, toast, withBusy, type IconName } from '../lib.js';
 import { isAdmin, onLeave, onStream } from '../state.js';
 
 export interface Msg {
@@ -26,7 +26,10 @@ interface Conv {
   last_message_preview: string | null;
 }
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: '🟢 WhatsApp', web: '🌐 Web', test: '🧪 Prueba' };
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', web: 'Chat web', test: 'Prueba' };
+const CHANNEL_ICON: Record<string, IconName> = { whatsapp: 'brand-whatsapp', web: 'world', test: 'flask' };
+const channelIcon = (c: string) => icon(CHANNEL_ICON[c] ?? 'message-circle', 14);
+const displayName = (c: Conv) => c.name || (c.phone ? `+${c.phone.replace(/\D/g, '')}` : `Visitante ${c.external_id.slice(-6)}`);
 
 export function renderMessage(m: Msg): HTMLElement {
   const cls = m.direction === 'in' ? 'in' : m.author === 'agent' ? 'out agent' : 'out';
@@ -42,7 +45,7 @@ export function renderMessage(m: Msg): HTMLElement {
       : m.media_url && m.type === 'audio'
         ? h('audio', { src: m.media_url, controls: true, preload: 'none' })
         : m.media_url
-          ? h('a', { href: m.media_url, target: '_blank', rel: 'noopener' }, `📎 Archivo (${m.type})`)
+          ? h('a', { class: 'file', href: m.media_url, target: '_blank', rel: 'noopener' }, icon('paperclip', 15), `Archivo (${m.type})`)
           : null;
   const who = m.direction === 'out' ? (m.author === 'agent' ? 'Asesor' : 'Bot') : '';
   return h(
@@ -61,8 +64,9 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
   let selected: number | null = params.get('id') ? Number(params.get('id')) : null;
   let lastMessageId = 0;
 
+  const placeholder = () => h('div', { class: 'thread-empty' }, emptyState('messages', 'Selecciona una conversación', 'Aquí verás los mensajes y podrás responder como asesor.'));
   const listBox = h('div', { class: 'inbox-items' });
-  const threadBox = h('div', { class: 'thread' }, h('div', { class: 'empty', style: { margin: 'auto' } }, 'Selecciona una conversación'));
+  const threadBox = h('div', { class: 'thread' }, placeholder());
 
   const loadList = async () => {
     const qs = new URLSearchParams();
@@ -70,15 +74,26 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     if (query) qs.set('q', query);
     const { items } = await api<{ items: Conv[] }>(`/api/admin/conversations?${qs}`);
     clear(listBox);
-    if (items.length === 0) listBox.appendChild(h('div', { class: 'empty' }, 'No hay conversaciones todavía.'));
+    if (items.length === 0) {
+      listBox.appendChild(
+        query || filter
+          ? emptyState('search', 'Sin resultados', 'Prueba con otro filtro o búsqueda.')
+          : emptyState('inbox', 'Aún no hay conversaciones', 'Cuando un cliente escriba por WhatsApp o por el chat web aparecerá aquí.'),
+      );
+    }
     for (const c of items) {
       listBox.appendChild(
         h(
           'button',
           { class: `conv-item ${c.id === selected ? 'active' : ''}`, type: 'button', onclick: () => void openThread(c.id) },
-          h('div', { class: 'name' }, c.name || c.phone || `Visitante ${c.external_id.slice(0, 6)}`, c.unread ? h('span', { class: 'badge badge-primary' }, String(c.unread)) : null, h('span', { class: 'spacer' }), statusBadge(c.status)),
-          h('div', { class: 'preview' }, c.last_message_preview ?? ''),
-          h('div', { class: 'meta' }, `${CHANNEL_LABEL[c.channel] ?? c.channel} · ${formatDate(c.last_message_at)}`),
+          h('div', { class: 'conv-avatar' }, h('span', { class: 'avatar lg' }, initials(c.name || 'V')), h('span', { class: `channel ${c.channel}`, title: CHANNEL_LABEL[c.channel] ?? c.channel }, channelIcon(c.channel))),
+          h(
+            'div',
+            { class: 'body' },
+            h('div', { class: 'name' }, h('span', null, displayName(c)), h('span', { class: 'spacer' }), h('span', { class: 'muted small nowrap', style: { fontWeight: '400' } }, formatDate(c.last_message_at))),
+            h('div', { class: 'preview' }, c.last_message_preview ?? ''),
+            h('div', { class: 'meta' }, statusBadge(c.status), h('span', { class: 'spacer' }), c.unread ? h('span', { class: 'count', 'aria-label': `${c.unread} sin leer` }, String(c.unread)) : null),
+          ),
         ),
       );
     }
@@ -92,8 +107,8 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     void api(`/api/admin/conversations/${id}/read`, { method: 'POST' }).then(loadList);
 
     const msgBox = h('div', { class: 'messages' }, ...messages.map(renderMessage));
-    const input = h('textarea', { placeholder: c.status === 'bot' ? 'Escribe para responder como asesor (el bot se pausará)…' : 'Escribe tu respuesta…', 'aria-label': 'Mensaje' });
-    const sendBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Enviar');
+    const input = h('textarea', { placeholder: c.status === 'bot' ? 'Responde como asesor (el bot se pausará en este chat)' : 'Escribe tu respuesta', 'aria-label': 'Mensaje', rows: 1 });
+    const sendBtn = button('Enviar', { icon: 'send', kind: 'primary' });
     const send = () =>
       withBusy(sendBtn, async () => {
         const text = input.value.trim();
@@ -127,31 +142,41 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     };
     (threadBox as HTMLElement & { refresh?: () => Promise<void> }).refresh = refreshThread;
 
+    const details = [CHANNEL_LABEL[c.channel] ?? c.channel, c.phone && c.name ? `+${c.phone.replace(/\D/g, '')}` : null, c.assigned_advisor ? `Asesor: ${c.assigned_advisor}` : null].filter(Boolean).join(' · ');
+
     clear(threadBox);
-    add(threadBox,
+    add(
+      threadBox,
       h(
         'div',
         { class: 'thread-head' },
-        h('div', null, h('strong', null, c.name || c.phone || 'Visitante'), h('div', { class: 'muted small' }, `${CHANNEL_LABEL[c.channel] ?? c.channel}${c.phone ? ` · +${c.phone.replace(/\D/g, '')}` : ''}${c.assigned_advisor ? ` · Asesor: ${c.assigned_advisor}` : ''}`)),
+        h('span', { class: 'avatar lg' }, initials(c.name || 'V')),
+        h('div', { class: 'who' }, h('strong', null, displayName(c)), h('span', null, channelIcon(c.channel), details)),
         h('span', { class: 'spacer' }),
         statusBadge(c.status),
-        c.status !== 'bot' ? h('button', { class: 'btn btn-sm', type: 'button', onclick: setStatus('bot') }, '▶ Reactivar bot') : h('button', { class: 'btn btn-sm', type: 'button', onclick: setStatus('human') }, '⏸ Pausar bot'),
-        c.status !== 'closed' ? h('button', { class: 'btn btn-sm', type: 'button', onclick: setStatus('closed') }, 'Cerrar') : null,
+        c.status !== 'bot'
+          ? button('Reactivar bot', { icon: 'player-play', size: 'sm', onClick: setStatus('bot') })
+          : button('Pausar bot', { icon: 'player-pause', size: 'sm', onClick: setStatus('human') }),
+        c.status !== 'closed' ? button('Cerrar', { icon: 'archive', size: 'sm', onClick: setStatus('closed') }) : null,
         isAdmin()
-          ? h('button', {
-              class: 'btn btn-sm btn-danger',
-              type: 'button',
-              onclick: async () => {
+          ? button(null, {
+              icon: 'trash',
+              size: 'sm',
+              kind: 'danger',
+              title: 'Eliminar conversación',
+              onClick: async () => {
                 if (!(await confirmDialog('Se borrará la conversación y todos sus mensajes.', 'Eliminar'))) return;
                 await api(`/api/admin/conversations/${id}`, { method: 'DELETE' });
                 selected = null;
-                clear(threadBox);
+                threadBox.replaceChildren(placeholder());
                 await loadList();
               },
-            }, 'Eliminar')
+            })
           : null,
       ),
-      c.status === 'human' && c.paused_until ? h('div', { class: 'alert alert-warning', style: { margin: '8px 12px 0' } }, `El bot está en pausa hasta ${formatDate(c.paused_until)}.`) : null,
+      c.status === 'human'
+        ? h('div', { style: { padding: '12px 16px 0', background: 'var(--chat-bg)' } }, alertBox('warning', c.paused_until ? `El bot está en pausa hasta ${formatDate(c.paused_until)}. Responde tú o reactívalo.` : 'El bot está en pausa en esta conversación. Responde tú o reactívalo.'))
+        : null,
       msgBox,
       h('div', { class: 'composer' }, input, sendBtn),
     );
@@ -159,7 +184,7 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     await loadList();
   };
 
-  const search = h('input', { type: 'search', placeholder: 'Buscar por nombre, teléfono o texto…', 'aria-label': 'Buscar' });
+  const search = h('input', { type: 'search', placeholder: 'Buscar por nombre, teléfono o texto', 'aria-label': 'Buscar conversaciones' });
   let t: number | undefined;
   search.addEventListener('input', () => {
     clearTimeout(t);
@@ -172,9 +197,9 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     'select',
     { 'aria-label': 'Estado' },
     ...[
-      ['', 'Todas'],
+      ['', 'Todas las conversaciones'],
       ['bot', 'Atendidas por el bot'],
-      ['human', 'Atendidas por humano'],
+      ['human', 'Atendidas por un asesor'],
       ['closed', 'Cerradas'],
     ].map(([v, l]) => h('option', { value: v, selected: v === filter }, l)),
   );
@@ -199,7 +224,7 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
   return h(
     'div',
     null,
-    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Conversaciones'), h('p', null, 'Mira lo que conversa el bot en tiempo real, responde como asesor o retoma el control de un chat.'))),
-    h('div', { class: 'card inbox' }, h('div', { class: 'inbox-list' }, h('div', { class: 'inbox-filters' }, search, filterSel), listBox), threadBox),
+    pageHead('Conversaciones', 'Lo que conversa el bot en tiempo real. Responde como asesor o retoma el control de un chat.'),
+    h('div', { class: 'card inbox' }, h('div', { class: 'inbox-list' }, h('div', { class: 'inbox-filters' }, h('div', { class: 'input-icon' }, icon('search', 16), search), filterSel), listBox), threadBox),
   );
 }

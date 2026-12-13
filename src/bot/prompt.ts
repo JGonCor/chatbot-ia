@@ -1,3 +1,4 @@
+import { SYSTEM_VOLATILE_MARKER } from '../ai/types.js';
 import { catalog } from '../catalog/repository.js';
 import { knowledge } from '../knowledge/repository.js';
 import type { BotSettings, BusinessSettings, GuardrailSettings } from '../settings/schema.js';
@@ -38,8 +39,6 @@ export function buildSystemPrompt(ctx: PromptContext): string {
 
   const parts = [
     `Eres ${bot.assistantName}, el asistente virtual de ${b.name}${b.industry ? ` (${b.industry})` : ''}. Atiendes clientes por ${ctx.channel === 'whatsapp' ? 'WhatsApp' : 'el chat de la página web'}.`,
-    `Fecha y hora actual: ${date}.`,
-    ctx.customerName ? `El cliente se llama ${ctx.customerName}. Úsalo con naturalidad, sin repetirlo en cada mensaje.` : '',
     '',
     section('Objetivo', [
       'Resolver las dudas del cliente con la información de este mensaje y de tus herramientas.',
@@ -105,6 +104,12 @@ export function buildSystemPrompt(ctx: PromptContext): string {
       ? section('Clientes potenciales', 'Cuando el cliente muestre interés de compra y comparta su nombre, teléfono o correo, guárdalo con registrar_cliente_potencial. Pide datos solo si es natural y útil, nunca de forma insistente.')
       : '',
     bot.extraInstructions ? section('Instrucciones adicionales del negocio', bot.extraInstructions) : '',
+    // Siempre al final: es lo único que cambia entre mensajes y así no invalida la caché del resto.
+    `${SYSTEM_VOLATILE_MARKER}\n` +
+      [`- Fecha y hora actual: ${date}.`, ctx.customerName ? `- El cliente se llama ${ctx.customerName}. Úsalo con naturalidad, sin repetirlo en cada mensaje.` : '']
+        .filter(Boolean)
+        .join('\n') +
+      '\n',
   ];
 
   return parts.filter((p) => p !== '').join('\n').replace(/\n{3,}/g, '\n\n').trim();

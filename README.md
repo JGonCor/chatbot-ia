@@ -31,7 +31,30 @@ Para desarrollar con recarga automática: `npm run dev`.
 
 ## Puesta en línea
 
+### ¿Necesito contratar una base de datos? ¿Sirve Vercel?
+
+**No necesitas contratar una base de datos aparte.** El proyecto ya trae la suya (SQLite): es un archivo (`data/chatbot.db`) que vive dentro del mismo servidor, junto con las fotos del catálogo y la sesión de WhatsApp. Lo único que exige es un servidor **encendido todo el tiempo** y con **disco que no se borre** entre reinicios.
+
+**Vercel no sirve tal como está**, porque funciona distinto: no tiene un servidor encendido, sino funciones que se crean con cada visita y se apagan a los segundos, y su disco se borra. En Vercel:
+
+- la base de datos y las fotos se perderían en cada despliegue o reinicio;
+- el modo **QR de WhatsApp es imposible** (necesita un navegador abierto las 24 horas);
+- las respuestas en tiempo real del panel y la espera para agrupar mensajes seguidos dejan de funcionar bien.
+
+Para usar Vercel habría que reescribir partes: base de datos externa (Turso, Supabase o Neon), almacenamiento de archivos externo (Vercel Blob) y renunciar al modo QR. No vale la pena para este tipo de bot.
+
+**Recomendado:**
+
+| Opción | Para quién | Costo aproximado |
+|---|---|---|
+| **Railway** o **Render** con disco persistente | La más fácil: conectas el repositorio y listo. | Desde unos 5–7 USD/mes |
+| **VPS** (Hostinger VPS, DigitalOcean, Contabo…) con Docker | Más control y varios clientes en un mismo servidor. | Desde unos 5 USD/mes |
+
+Ambas sirven para los tres modos de WhatsApp, el widget y el panel. En Railway o Render va un bot por servicio; en un VPS caben varios clientes, cada uno con su propio bot y sus datos aparte (ver [deploy/GUIA-VPS.md](deploy/GUIA-VPS.md)).
+
 ### Con Docker (recomendado: VPS, Hostinger VPS, DigitalOcean, AWS, etc.)
+
+**Guía paso a paso para un VPS con varios clientes, HTTPS automático y respaldos: [deploy/GUIA-VPS.md](deploy/GUIA-VPS.md).** Lo de abajo es la versión mínima para un solo bot.
 
 ```bash
 cp .env.example .env   # completa PUBLIC_URL, APP_SECRET, ADMIN_*, AI_*
@@ -148,7 +171,7 @@ tests/             Pruebas automáticas (unitarias y de extremo a extremo con IA
 | `npm start` | Inicia en producción. |
 | `npm test` | Ejecuta las pruebas (no gasta créditos de IA: usa un modelo simulado). |
 | `npm run typecheck` | Revisa los tipos de TypeScript. |
-| `npm run admin:reset-password -- correo@x.com NuevaClave` | Recupera o crea un administrador. |
+| `npm run admin:reset-password -- correo@x.com NuevaClave` | Recupera o crea un administrador (en producción: `node dist/cli/reset-password.js correo@x.com NuevaClave`). |
 
 ## Seguridad y privacidad
 

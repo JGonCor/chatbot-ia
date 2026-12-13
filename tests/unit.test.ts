@@ -8,7 +8,10 @@ import { leaksSystemPrompt, limitLength, preCheck, sanitizeLinks } from '../src/
 import { guardrailsSchema } from '../src/settings/schema.js';
 import { decrypt, encrypt, hashPassword, verifyPassword } from '../src/lib/crypto.js';
 import { toOpenAiMessages } from '../src/ai/providers/openai.js';
-import { toAnthropicMessages } from '../src/ai/providers/anthropic.js';
+import { AnthropicProvider, THINKING_HEADROOM_TOKENS, toAnthropicMessages, toAnthropicSystem } from '../src/ai/providers/anthropic.js';
+import { SYSTEM_VOLATILE_MARKER } from '../src/ai/types.js';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { toGeminiContents } from '../src/ai/providers/gemini.js';
 import { historyToAgentMessages } from '../src/bot/agent.js';
 import type { AgentMessage } from '../src/ai/types.js';
@@ -135,5 +138,84 @@ describe('adaptadores de proveedores de IA', () => {
     expect(msgs).toHaveLength(2);
     expect(msgs[0]).toMatchObject({ role: 'user', text: 'hola\nquiero una tv' });
     expect((msgs[1] as { text: string }).text).toContain('asesor humano');
+  });
+});
+
+describe('Anthropic: modelos actuales, razonamiento y caché', () => {
+  const req = { system: `Reglas estables\n\n${SYSTEM_VOLATILE_MARKER}\n- Fecha y hora actual: hoy.`, messages: [{ role: 'user' as const, text: 'hola' }], temperature: 0.4, maxTokens: 800 };
+
+  it('Claude Haiku 5.5: sin temperature, con margen para razonar y esfuerzo bajo', () => {
+    const body = new AnthropicProvider('k', 'claude-haiku-5-5').buildBody(req);
+    expect('temperature' in body).toBe(false);
+    expect(body.max_tokens).toBe(800 + THINKING_HEADROOM_TOKENS);
+    expect(body.output_config).toEqual({ effort: 'low' });
+  });
+
+  it('modelos anteriores conservan temperature y el tope original', () => {
+    const body = new AnthropicProvider('k', 'claude-haiku-4-5').buildBody(req);
+    expect(body.temperature).toBe(0.4);
+    expect(body.max_tokens).toBe(800);
+    expect('output_config' in body).toBe(false);
+  });
+
+  it('el clasificador (temperature 0, pocos tokens) tampoco envía temperature en Opus 4.8', () => {
+    const body = new AnthropicProvider('k', 'claude-haiku-5-5').buildBody({ ...req, model: 'claude-opus-4-8', temperature: 0, maxTokens: 120 });
+    expect('temperature' in body).toBe(false);
+    expect(body.max_tokens).toBe(120);
+  });
+
+  it('separa el prompt: la parte estable va en caché y la fecha queda aparte', () => {
+    const blocks = toAnthropicSystem(req.system);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toEqual({ type: 'text', text: 'Reglas estables', cache_control: { type: 'ephemeral' } });
+    expect(String(blocks[1]!.text)).toContain('Fecha y hora actual');
+    expect(toAnthropicSystem('sin marcador')).toHaveLength(1);
+  });
+
+  it('devuelve los bloques de razonamiento sin cambios junto a las herramientas', () => {
+    const content = [
+      { type: 'thinking', thinking: '', signature: 'firma' },
+      { type: 'tool_use', id: 't1', name: 'buscar_productos', input: { consulta: 'tv' } },
+    ];
+    const m = toAnthropicMessages([
+      { role: 'user', text: 'hola' },
+      { role: 'assistant', text: '', toolCalls: [{ id: 't1', name: 'buscar_productos', args: { consulta: 'tv' } }], raw: { anthropicContent: content } },
+      { role: 'tool', results: [{ callId: 't1', name: 'buscar_productos', content: '{}' }] },
+    ]) as any[];
+    expect(m[1].content).toEqual(content);
+    expect(m[2].content[0].type).toBe('tool_result');
+  });
+
+  it('si la API rechaza un parámetro opcional, lo retira y reintenta', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const server = http.createServer((r, res) => {
+      let data = '';
+      r.on('data', (c) => (data += c));
+      r.on('end', () => {
+        bodies.push(JSON.parse(data));
+        if (bodies.length === 1) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'temperature: not supported for this model' } }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ model: 'claude-x', content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'text', text: 'Hola' }] }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const provider = new AnthropicProvider('k', 'claude-desconocido', `http://127.0.0.1:${port}/v1`);
+      const res = await provider.chat(req);
+      expect(res.text).toBe('Hola');
+      expect(bodies).toHaveLength(2);
+      expect('temperature' in bodies[0]!).toBe(true);
+      expect('temperature' in bodies[1]!).toBe(false);
+      // Ya no lo vuelve a enviar en las siguientes llamadas.
+      await provider.chat(req);
+      expect('temperature' in bodies[2]!).toBe(false);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

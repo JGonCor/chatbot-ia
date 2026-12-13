@@ -1,12 +1,14 @@
 // Restablece (o crea) un usuario administrador desde la terminal.
-// Uso: npm run admin:reset-password -- correo@dominio.com NuevaClave123
-import '../src/env.js';
-import { get } from '../src/db/database.js';
-import { users } from '../src/server/auth.js';
+// Desarrollo: npm run admin:reset-password -- correo@dominio.com NuevaClave123
+// Producción: node dist/cli/reset-password.js correo@dominio.com NuevaClave123
+//   (en Docker: docker exec bot-<cliente> node dist/cli/reset-password.js ...)
+import '../env.js';
+import { get } from '../db/database.js';
+import { users } from '../server/auth.js';
 
 const [email, password] = process.argv.slice(2);
 if (!email || !password) {
-  console.error('Uso: npm run admin:reset-password -- correo@dominio.com NuevaClave123');
+  console.error('Uso: node dist/cli/reset-password.js correo@dominio.com NuevaClave123');
   process.exit(1);
 }
 const existing = get<{ id: number }>('SELECT id FROM users WHERE email = ?', email);

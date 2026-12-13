@@ -1,0 +1,26 @@
+# Proxy HTTPS compartido por todos los bots del servidor (Caddy).
+# Emite y renueva los certificados de cada dominio de forma automática.
+# Se inicia una sola vez: docker compose up -d
+name: chatbot-proxy
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [chatbots]
+
+networks:
+  chatbots:
+    name: chatbots
+
+volumes:
+  caddy-data:
+  caddy-config:

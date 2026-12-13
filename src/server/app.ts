@@ -80,6 +80,7 @@ export function createApp(): express.Express {
     res.set('Cache-Control', 'no-store');
     res.type('application/javascript').send(`window.CHATBOT_KEY=${JSON.stringify(settings.get('channels').widget.publicKey)};`);
   });
+  app.use('/fonts', express.static(path.join(publicDir, 'fonts'), { maxAge: '30d', immutable: true, fallthrough: false }));
   app.get('/chat', (_req, res) => res.sendFile(path.join(publicDir, 'chat', 'index.html')));
   app.use('/chat', express.static(path.join(publicDir, 'chat'), { index: false, maxAge: '1h' }));
   app.use('/admin', express.static(path.join(publicDir, 'admin'), { index: 'index.html', maxAge: '1h' }));

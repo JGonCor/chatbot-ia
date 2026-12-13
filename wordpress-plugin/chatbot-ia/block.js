@@ -37,7 +37,7 @@
 				el(
 					'div',
 					blockProps,
-					el( 'strong', null, '💬 ' + __( 'Chatbot IA', 'chatbot-ia' ) ),
+					el( 'strong', null, __( 'Chatbot IA', 'chatbot-ia' ) ),
 					el( 'p', null, __( 'El chat se mostrará aquí en la página publicada.', 'chatbot-ia' ) + ' (' + props.attributes.height + 'px)' )
 				)
 			);

@@ -281,7 +281,7 @@ function chatbot_ia_ajax_test() {
 	$data = json_decode( wp_remote_retrieve_body( $response ), true );
 	if ( 200 === $code && is_array( $data ) ) {
 		/* translators: %s: chat title */
-		wp_send_json_success( array( 'message' => sprintf( __( '✓ Conectado con "%s".', 'chatbot-ia' ), isset( $data['title'] ) ? sanitize_text_field( $data['title'] ) : '' ) ) );
+		wp_send_json_success( array( 'message' => sprintf( __( 'Conectado con "%s".', 'chatbot-ia' ), isset( $data['title'] ) ? sanitize_text_field( $data['title'] ) : '' ) ) );
 	}
 	$error = is_array( $data ) && isset( $data['error'] ) ? sanitize_text_field( $data['error'] ) : 'HTTP ' . $code;
 	if ( 403 === $code ) {

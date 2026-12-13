@@ -1,5 +1,5 @@
 import { buildFormGrid, type FieldSpec } from '../forms.js';
-import { api, clear, h, modal, pageHead, toast, withBusy } from '../lib.js';
+import { alertBox, api, button, clear, h, modal, pageHead, toast, withBusy } from '../lib.js';
 import { isAdmin } from '../state.js';
 
 type Obj = Record<string, unknown>;
@@ -16,14 +16,14 @@ export async function settingsPage(key: string, title: string, description: stri
   };
   render();
 
-  const save = h('button', { class: 'btn btn-primary', type: 'button', disabled: !isAdmin() }, 'Guardar cambios');
+  const save = button('Guardar cambios', { kind: 'primary', icon: 'check', disabled: !isAdmin() });
   save.addEventListener('click', () =>
     void withBusy(save, async () => {
       const updated = await api<{ value: Obj }>(`/api/admin/settings/${key}`, { method: 'PUT', body: data });
       Object.assign(data, updated.value);
       dirty = false;
       render();
-      toast('Cambios guardados ✓');
+      toast('Cambios guardados');
     }),
   );
   window.onbeforeunload = () => (dirty ? 'Hay cambios sin guardar' : undefined);
@@ -32,7 +32,7 @@ export async function settingsPage(key: string, title: string, description: stri
     'div',
     null,
     pageHead(title, description),
-    !isAdmin() ? h('div', { class: 'alert alert-warning', style: { marginBottom: '12px' } }, 'Solo los administradores pueden modificar esta sección.') : null,
+    !isAdmin() ? h('div', { style: { marginBottom: '16px' } }, alertBox('warning', 'Solo los administradores pueden modificar esta sección.')) : null,
     extra?.(data) ?? null,
     h('div', { class: 'card' }, formBox, h('div', { class: 'form-actions' }, save)),
   );
@@ -124,14 +124,14 @@ export const botPage = () =>
       { type: 'list', key: 'handoff.triggers', label: 'Situaciones adicionales para derivar', multiline: true, addLabel: 'Agregar situación' },
     ],
     () => {
-      const btn = h('button', { class: 'btn btn-sm', type: 'button' }, 'Ver el prompt que genera el sistema');
+      const btn = button('Ver el prompt del sistema', { icon: 'eye', size: 'sm' });
       btn.addEventListener('click', () =>
         void withBusy(btn, async () => {
           const { prompt } = await api<{ prompt: string }>('/api/admin/prompt-preview');
           modal('Prompt del sistema (vista previa)', h('pre', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, prompt));
         }),
       );
-      return h('div', { class: 'row', style: { marginBottom: '12px' } }, btn, h('span', { class: 'muted small' }, 'Se arma automáticamente con los datos del negocio, el catálogo y estas opciones.'));
+      return h('div', { class: 'row', style: { marginBottom: '16px' } }, btn, h('span', { class: 'muted small' }, 'Se arma automáticamente con los datos del negocio, el catálogo y estas opciones.'));
     },
   );
 
@@ -224,19 +224,19 @@ export async function aiPage(): Promise<HTMLElement> {
     },
     (data) => {
       const result = h('div', { class: 'small' });
-      const btn = h('button', { class: 'btn', type: 'button' }, '⚡ Probar conexión');
+      const btn = button('Probar conexión', { icon: 'bolt' });
       btn.addEventListener('click', () =>
         void withBusy(btn, async () => {
           const r = await api<{ ok: boolean; model?: string; reply?: string; error?: string; ms: number }>('/api/admin/ai/test', { body: data });
           clear(result);
           result.appendChild(
             r.ok
-              ? h('span', { class: 'badge badge-success' }, `✓ Conectado con ${r.model} en ${r.ms} ms`)
-              : h('div', { class: 'alert alert-danger' }, `✗ ${r.error ?? 'Error'}`),
+              ? alertBox('success', `Conectado con ${r.model} en ${r.ms} ms.`, r.reply ? h('div', { class: 'small', style: { marginTop: '4px', opacity: '0.85' } }, `Respuesta: ${r.reply}`) : null)
+              : alertBox('danger', r.error ?? 'Error'),
           );
         }),
       );
-      return h('div', { class: 'card', style: { marginBottom: '16px' } }, h('div', { class: 'row' }, btn, result), h('p', { class: 'muted small', style: { marginTop: '8px' } }, 'La prueba usa los valores del formulario aunque no los hayas guardado todavía.'));
+      return h('div', { class: 'card', style: { marginBottom: '16px' } }, h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '14px' } }, btn, h('div', { style: { flex: '1', minWidth: '240px' } }, result, h('p', { class: 'muted small', style: { marginTop: result.childNodes.length ? '6px' : '7px' } }, 'La prueba usa los valores del formulario aunque todavía no los hayas guardado.'))));
     },
   );
   return page;

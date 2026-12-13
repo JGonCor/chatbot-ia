@@ -1,0 +1,7 @@
+{
+	# Opcional: correo para avisos de Let's Encrypt sobre los certificados.
+	# email tu-correo@ejemplo.com
+}
+
+# Cada cliente tiene su archivo en sites/ (lo crea nuevo-cliente.sh).
+import sites/*.caddy

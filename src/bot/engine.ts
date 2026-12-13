@@ -203,7 +203,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
         try {
           const transcript = await transcriber.transcribe(media.buffer, media.mimeType);
           if (transcript) {
-            run('UPDATE messages SET text = ? WHERE id = ?', `🎤 ${transcript}`, message.id);
+            run('UPDATE messages SET text = ? WHERE id = ?', `[Nota de voz] ${transcript}`, message.id);
             texts.push(transcript);
             trace.push({ step: 'audio transcrito', detail: transcript });
             continue;
@@ -224,8 +224,8 @@ async function processBatch(convId: number, items: { message: Message; media: In
   let text = texts.join('\n').trim();
   if (!text && images.length === 0) {
     const reply = unreadableAudio
-      ? 'Por ahora no puedo escuchar audios 🙏. ¿Me lo puedes escribir?'
-      : 'Por ahora solo puedo leer mensajes de texto 🙏. ¿Me cuentas por escrito qué necesitas?';
+      ? 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
+      : 'Por ahora solo puedo leer mensajes de texto. ¿Me cuentas por escrito qué necesitas?';
     return { messages: await deliver(conv, [{ type: 'text', text: reply }]), trace };
   }
 
@@ -304,7 +304,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
     log.error({ err: msg, conversation: conv.id }, 'Error generando respuesta');
     events.log('error', { message: msg }, conv.id);
     trace.push({ step: 'error', detail: msg });
-    const text = err instanceof AiConfigError && conv.channel === 'test' ? `⚠️ ${msg}` : bot.errorMessage;
+    const text = err instanceof AiConfigError && conv.channel === 'test' ? `[Configuración] ${msg}` : bot.errorMessage;
     return { messages: await deliver(conv, [{ type: 'text', text }]), trace };
   }
 }

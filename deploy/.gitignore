@@ -1,0 +1,4 @@
+# Datos y secretos de los clientes: viven solo en el servidor.
+clientes/
+sites/*.caddy
+respaldos/

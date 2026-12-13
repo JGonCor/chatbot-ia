@@ -1,4 +1,4 @@
-import { api, h, pageHead, statusBadge } from '../lib.js';
+import { api, cardHead, h, icon, linkButton, pageHead, statusBadge, type IconName } from '../lib.js';
 
 interface Overview {
   stats: Record<string, number>;
@@ -16,14 +16,57 @@ const CHECK_LINKS: Record<string, string> = {
   publicUrl: '#/canales',
 };
 
+const MODE_LABEL: Record<string, string> = { off: 'Desactivado', qr: 'Código QR', cloud: 'API oficial', coexistence: 'Coexistencia' };
+
+/** Escala "bonita" para el eje Y (1, 2, 5, 10, 20, 50…). */
+function niceMax(n: number): number {
+  if (n <= 4) return 4;
+  const pow = 10 ** Math.floor(Math.log10(n));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * pow >= n) return m * pow;
+  return 10 * pow;
+}
+
+function barChart(days: { day: string; n: number }[]): HTMLElement {
+  const max = niceMax(Math.max(0, ...days.map((d) => d.n)));
+  const fmt = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  const total = days.reduce((a, d) => a + d.n, 0);
+  return h(
+    'div',
+    null,
+    h(
+      'div',
+      { class: 'chart' },
+      h('div', { class: 'chart-y', 'aria-hidden': 'true' }, h('span', null, max.toLocaleString('es')), h('span', null, (max / 2).toLocaleString('es')), h('span', null, '0')),
+      h(
+        'div',
+        { class: 'chart-plot', role: 'img', 'aria-label': `Mensajes recibidos por día en los últimos 14 días: ${total} en total` },
+        ...days.map((d) =>
+          h(
+            'div',
+            { class: `chart-bar ${d.n === 0 ? 'zero' : ''}`, tabindex: '0', 'aria-label': `${fmt(d.day)}: ${d.n} mensajes` },
+            h('span', { style: { height: `${(d.n / max) * 100}%` } }, h('span', { class: 'tip' }, `${fmt(d.day)} · ${d.n.toLocaleString('es')} mensajes`)),
+          ),
+        ),
+      ),
+      h('div', { class: 'chart-x', 'aria-hidden': 'true' }, h('span', null, fmt(days[0]!.day)), h('span', null, fmt(days[Math.floor(days.length / 2)]!.day)), h('span', null, 'Hoy')),
+    ),
+  );
+}
+
 export async function overviewPage(): Promise<HTMLElement> {
   const data = await api<Overview>('/api/admin/overview');
   const s = data.stats;
-  const stat = (label: string, value: number | string, href?: string) =>
-    h('a', { class: 'card stat', href: href ?? '#', style: { textDecoration: 'none', color: 'inherit' } }, h('span', { class: 'stat-value' }, String(value)), h('span', { class: 'stat-label' }, label));
+  const stat = (label: string, value: number, iconName: IconName, href: string, hint?: string) =>
+    h(
+      'a',
+      { class: 'card stat', href },
+      h('div', { class: 'stat-top' }, h('span', null, label), icon(iconName, 18)),
+      h('span', { class: 'stat-value' }, value.toLocaleString('es')),
+      hint ? h('span', { class: 'stat-label' }, hint) : null,
+    );
 
   const pending = data.checklist.filter((c) => !c.done);
-  const max = Math.max(1, ...data.daily.map((d) => d.n));
+  const doneCount = data.checklist.length - pending.length;
   const days: { day: string; n: number }[] = [];
   for (let i = 13; i >= 0; i--) {
     const day = new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10);
@@ -36,51 +79,60 @@ export async function overviewPage(): Promise<HTMLElement> {
   return h(
     'div',
     null,
-    pageHead('Inicio', 'Resumen de la actividad del asistente y pasos pendientes para dejarlo listo.'),
+    pageHead('Inicio', 'Actividad del asistente y pasos pendientes para dejarlo listo.'),
     pending.length
       ? h(
           'div',
-          { class: 'card' },
-          h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Configuración inicial'), h('p', null, `${data.checklist.length - pending.length} de ${data.checklist.length} pasos completados`))),
+          { class: 'card', style: { marginBottom: '16px' } },
+          cardHead('Configuración inicial', `${doneCount} de ${data.checklist.length} pasos completados`),
           h(
             'ul',
             { class: 'checklist' },
             ...data.checklist.map((c) =>
-              h('li', null, h('span', { class: `badge ${c.done ? 'badge-success' : 'badge-warning'}` }, c.done ? '✓' : '•'), c.done ? c.label : h('a', { href: CHECK_LINKS[c.id] ?? '#' }, c.label)),
+              c.done
+                ? h('li', { class: 'is-done' }, h('div', null, h('span', { class: 'done' }, icon('circle-check', 18)), c.label))
+                : h('li', null, h('a', { href: CHECK_LINKS[c.id] ?? '#' }, h('span', { class: 'todo' }, icon('circle-dashed', 18)), c.label, icon('chevron-right', 16))),
             ),
           ),
+          h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(data.checklist.length), 'aria-valuenow': String(doneCount) }, h('span', { style: { width: `${(doneCount / Math.max(1, data.checklist.length)) * 100}%` } })),
         )
       : null,
     h(
       'div',
-      { class: 'grid grid-4', style: { marginTop: '16px' } },
-      stat('Conversaciones activas hoy', s.activeToday ?? 0, '#/conversaciones'),
-      stat('Mensajes hoy', s.messagesToday ?? 0, '#/conversaciones'),
-      stat('Esperando a un humano', s.waitingHuman ?? 0, '#/conversaciones?status=human'),
-      stat('Clientes potenciales nuevos', s.newLeads ?? 0, '#/leads'),
-      stat('Conversaciones totales', s.conversations ?? 0, '#/conversaciones'),
-      stat('Productos en catálogo', s.products ?? 0, '#/catalogo'),
-      stat('Mensajes filtrados (7 días)', s.guardrailHits7d ?? 0, '#/registro'),
-      stat('Derivaciones a asesor (7 días)', s.handoffs7d ?? 0, '#/registro'),
+      { class: 'grid grid-4' },
+      stat('Conversaciones hoy', s.activeToday ?? 0, 'messages', '#/conversaciones', `${(s.messagesToday ?? 0).toLocaleString('es')} mensajes`),
+      stat('Esperando a un asesor', s.waitingHuman ?? 0, 'user', '#/conversaciones?status=human', 'Bot en pausa'),
+      stat('Clientes potenciales nuevos', s.newLeads ?? 0, 'user-star', '#/leads', 'Sin contactar'),
+      stat('Productos en catálogo', s.products ?? 0, 'package', '#/catalogo', `${(s.conversations ?? 0).toLocaleString('es')} conversaciones en total`),
     ),
     h(
       'div',
-      { class: 'grid grid-2', style: { marginTop: '16px' } },
+      { class: 'grid grid-play', style: { marginTop: '16px' } },
+      h('div', { class: 'card' }, cardHead('Mensajes recibidos', 'Últimos 14 días'), barChart(days)),
       h(
         'div',
-        { class: 'card' },
-        h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Mensajes recibidos'), h('p', null, 'Últimos 14 días'))),
-        h('div', { class: 'bars', role: 'img', 'aria-label': 'Mensajes por día' }, ...days.map((d) => h('div', { title: `${d.day}: ${d.n}`, style: { height: `${(d.n / max) * 100}%` } }))),
-      ),
-      h(
-        'div',
-        { class: 'card stack' },
-        h('h2', null, 'Canales'),
-        h('div', { class: 'row' }, h('strong', null, 'WhatsApp'), statusBadge(wa.state), h('span', { class: 'muted small' }, wa.mode === 'off' ? '' : `Modo: ${wa.mode}`)),
-        wa.account ? h('div', { class: 'muted small' }, wa.account) : null,
-        wa.detail ? h('div', { class: 'small' }, wa.detail) : null,
-        h('div', { class: 'muted small' }, `Uso de IA (30 días): ${requests.toLocaleString('es')} solicitudes · ${tokens.toLocaleString('es')} tokens`),
-        h('div', null, h('a', { class: 'btn btn-sm', href: '#/canales' }, 'Configurar canales')),
+        { class: 'grid' },
+        h(
+          'div',
+          { class: 'card stack' },
+          cardHead('WhatsApp', MODE_LABEL[wa.mode] ?? wa.mode, statusBadge(wa.state)),
+          wa.account ? h('div', { class: 'row small' }, icon('brand-whatsapp', 16), wa.account) : null,
+          wa.detail ? h('p', { class: 'small muted' }, wa.detail) : null,
+          h('div', null, linkButton('Configurar canales', '#/canales', { icon: 'plug-connected', size: 'sm' })),
+        ),
+        h(
+          'div',
+          { class: 'card' },
+          cardHead('Últimos 7 días'),
+          h(
+            'div',
+            { class: 'stack small' },
+            h('div', { class: 'row' }, icon('shield-check', 16), h('span', null, 'Mensajes filtrados por los guardarraíles'), h('span', { class: 'spacer' }), h('strong', null, String(s.guardrailHits7d ?? 0))),
+            h('div', { class: 'row' }, icon('arrows-exchange', 16), h('span', null, 'Derivaciones a un asesor'), h('span', { class: 'spacer' }), h('strong', null, String(s.handoffs7d ?? 0))),
+            h('div', { class: 'row' }, icon('sparkles', 16), h('span', null, 'Uso de IA (30 días)'), h('span', { class: 'spacer' }), h('strong', null, `${requests.toLocaleString('es')} solicitudes`)),
+            h('div', { class: 'muted', style: { textAlign: 'right' } }, `${tokens.toLocaleString('es')} tokens`),
+          ),
+        ),
       ),
     ),
   );

@@ -174,7 +174,7 @@ export class WhatsAppQrAdapter implements WhatsAppAdapter {
       }
     }
 
-    const text = type === 'location' ? `📍 Ubicación compartida (${msg.location?.latitude}, ${msg.location?.longitude})` : msg.body || null;
+    const text = type === 'location' ? `[Ubicación compartida] (${msg.location?.latitude}, ${msg.location?.longitude})` : msg.body || null;
     await receive({ channel: 'whatsapp', externalId: msg.from, name, phone, type, text: type === 'audio' ? null : text, media, externalMessageId: msg.id._serialized });
   }
 

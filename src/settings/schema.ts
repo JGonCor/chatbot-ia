@@ -51,12 +51,12 @@ export const businessSchema = z.object({
 export const botSchema = z.object({
   assistantName: str('Asistente'),
   tone: str('amable, cercano y profesional'),
-  welcomeMessage: str('¡Hola! 👋 Soy el asistente virtual. ¿En qué te puedo ayudar hoy?'),
+  welcomeMessage: str('¡Hola! Soy el asistente virtual. ¿En qué te puedo ayudar hoy?'),
   /** Opciones rápidas que se muestran al saludar (botones en web, lista numerada en WhatsApp). */
   quickReplies: strList(),
   extraInstructions: str(),
   showPrices: z.boolean().default(true),
-  useEmojis: z.boolean().default(true),
+  useEmojis: z.boolean().default(false),
   maxReplyChars: z.coerce.number().int().min(100).max(4000).default(700),
   captureLeads: z.boolean().default(true),
   handoff: z
@@ -66,8 +66,8 @@ export const botSchema = z.object({
       mode: z.enum(['link', 'inbox']).default('link'),
       strategy: z.enum(['round_robin', 'random']).default('round_robin'),
       /** Plantilla: {advisor} = nombre, {link} = enlace de WhatsApp. */
-      message: str('Te comunico con {advisor}, que te atenderá personalmente 👉 {link}'),
-      noAdvisorsMessage: str('Un asesor de nuestro equipo te responderá en este mismo chat lo antes posible. 🙌'),
+      message: str('Te comunico con {advisor}, que te atenderá personalmente: {link}'),
+      noAdvisorsMessage: str('Un asesor de nuestro equipo te responderá en este mismo chat lo antes posible.'),
       /** Horas que el bot queda en pausa en esa conversación después de pasar a un humano. */
       pauseHours: z.coerce.number().min(0).max(720).default(12),
       /** Situaciones en las que el bot debe derivar a un humano. */
@@ -79,7 +79,7 @@ export const botSchema = z.object({
   historyMessages: z.coerce.number().int().min(2).max(60).default(16),
   audioEnabled: z.boolean().default(true),
   imagesEnabled: z.boolean().default(true),
-  errorMessage: str('Uy, tuve un problema técnico 😅. ¿Puedes intentarlo de nuevo en un momento?'),
+  errorMessage: str('Tuve un problema técnico. ¿Puedes intentarlo de nuevo en un momento?'),
 });
 
 // ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ export const guardrailsSchema = z.object({
   allowedTopics: strList(),
   /** Temas que nunca debe tratar aunque el usuario insista. */
   forbiddenTopics: strList(),
-  offTopicReply: str('Solo puedo ayudarte con temas de nuestro negocio: productos, precios, pagos, envíos y atención. 😊 ¿En qué te ayudo?'),
+  offTopicReply: str('Solo puedo ayudarte con temas de nuestro negocio: productos, precios, pagos, envíos y atención. ¿En qué te ayudo?'),
   /** Clasificador previo con IA que filtra mensajes fuera de tema antes de responder. */
   classifier: z.boolean().default(true),
   /** Expresiones (texto o /regex/) que se bloquean sin llamar a la IA. */
@@ -103,7 +103,7 @@ export const guardrailsSchema = z.object({
   allowedLinkDomains: strList(),
   rateLimitPerMinute: z.coerce.number().int().min(1).max(120).default(10),
   dailyMessageLimit: z.coerce.number().int().min(1).max(5000).default(200),
-  rateLimitReply: str('Estás enviando muchos mensajes seguidos. Espera un momento, por favor. 🙏'),
+  rateLimitReply: str('Estás enviando muchos mensajes seguidos. Espera un momento, por favor.'),
 });
 
 // ---------------------------------------------------------------------------

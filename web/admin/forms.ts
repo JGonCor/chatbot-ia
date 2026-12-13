@@ -1,4 +1,4 @@
-import { h, clear } from './lib.js';
+import { button, clear, h, icon } from './lib.js';
 
 type Obj = Record<string, unknown>;
 
@@ -52,7 +52,7 @@ function fieldWrap(spec: { label?: string; help?: string; full?: boolean }, id: 
 function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange: () => void): HTMLElement {
   const id = `f${++uid}`;
   if (spec.type === 'heading') {
-    return h('div', { class: 'full', style: { marginTop: '8px' } }, h('h3', null, spec.label), spec.help ? h('p', { class: 'muted small' }, spec.help) : null);
+    return h('div', { class: 'full form-heading' }, h('h3', null, spec.label), spec.help ? h('p', { class: 'muted small' }, spec.help) : null);
   }
   if (spec.type === 'custom') return h('div', { class: spec.full ? 'full' : '' }, spec.render());
 
@@ -61,7 +61,7 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
     setPath(data, spec.key, v);
     onChange();
   };
-  const envNote = envManaged.includes(spec.key) ? h('div', { class: 'env-note' }, 'Definido por variable de entorno. Lo que escribas aquí tendrá prioridad.') : null;
+  const envNote = envManaged.includes(spec.key) ? h('div', { class: 'env-note' }, icon('info-circle', 14), 'Definido por variable de entorno. Lo que escribas aquí tendrá prioridad.') : null;
 
   switch (spec.type) {
     case 'textarea': {
@@ -90,9 +90,9 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
     }
     case 'secret': {
       const saved = value === SECRET;
-      const el = h('input', { id, type: 'password', autocomplete: 'off', placeholder: saved ? '•••••••• (guardada, escribe para reemplazar)' : (spec.placeholder ?? ''), value: saved ? '' : String(value ?? '') });
+      const el = h('input', { id, type: 'password', autocomplete: 'off', placeholder: saved ? 'Guardada. Escribe una nueva para reemplazarla' : (spec.placeholder ?? ''), value: saved ? '' : String(value ?? '') });
       el.addEventListener('input', () => set(el.value === '' && saved ? SECRET : el.value));
-      return fieldWrap(spec, id, el, envNote ?? (saved ? h('div', { class: 'help' }, '✔ Hay un valor guardado (cifrado).') : null));
+      return fieldWrap(spec, id, el, envNote ?? (saved ? h('div', { class: 'saved' }, icon('lock', 14), 'Valor guardado y cifrado.') : null));
     }
     case 'list': {
       const list = Array.isArray(value) ? (value as string[]) : [];
@@ -107,10 +107,10 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
             onChange();
           });
           box.appendChild(
-            h('div', { class: 'item' }, input, h('button', { class: 'btn btn-sm btn-danger', type: 'button', title: 'Quitar', onclick: () => { list.splice(i, 1); onChange(); render(); } }, '✕')),
+            h('div', { class: 'item' }, input, button(null, { icon: 'x', title: 'Quitar', onClick: () => { list.splice(i, 1); onChange(); render(); } })),
           );
         });
-        box.appendChild(h('div', null, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { list.push(''); onChange(); render(); (box.querySelectorAll('input, textarea')[list.length - 1] as HTMLElement | undefined)?.focus(); } }, `+ ${spec.addLabel ?? 'Agregar'}`)));
+        box.appendChild(h('div', null, button(spec.addLabel ?? 'Agregar', { icon: 'plus', size: 'sm', onClick: () => { list.push(''); onChange(); render(); (box.querySelectorAll('input, textarea')[list.length - 1] as HTMLElement | undefined)?.focus(); } })));
       };
       render();
       return fieldWrap({ ...spec, full: spec.full ?? true }, id, box);
@@ -126,12 +126,12 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
             h(
               'div',
               { class: 'repeater-item' },
-              h('div', { class: 'row', style: { marginBottom: '10px' } }, h('strong', null, `${spec.itemLabel} ${i + 1}`), h('span', { class: 'spacer' }), h('button', { class: 'btn btn-sm btn-danger', type: 'button', onclick: () => { list.splice(i, 1); onChange(); render(); } }, 'Quitar')),
+              h('div', { class: 'row', style: { marginBottom: '10px' } }, h('strong', null, `${spec.itemLabel} ${i + 1}`), h('span', { class: 'spacer' }), button('Quitar', { icon: 'trash', size: 'sm', kind: 'danger', onClick: () => { list.splice(i, 1); onChange(); render(); } })),
               buildFormGrid(item, spec.fields, [], onChange),
             ),
           );
         });
-        box.appendChild(h('div', { style: { marginTop: '10px' } }, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { list.push(spec.newItem()); onChange(); render(); } }, `+ Agregar ${spec.itemLabel.toLowerCase()}`)));
+        box.appendChild(h('div', { style: { marginTop: '10px' } }, button(`Agregar ${spec.itemLabel.toLowerCase()}`, { icon: 'plus', size: 'sm', onClick: () => { list.push(spec.newItem()); onChange(); render(); } })));
       };
       render();
       return h('div', { class: 'field full' }, h('div', { class: 'field-label' }, spec.label), spec.help ? h('div', { class: 'help' }, spec.help) : null, box);

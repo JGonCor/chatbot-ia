@@ -9,4 +9,5 @@ logs
 .env
 *.log
 wordpress-plugin
+deploy
 examples/*/images

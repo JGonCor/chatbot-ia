@@ -1,5 +1,5 @@
 import { buildFormGrid } from '../forms.js';
-import { api, clear, confirmDialog, formatDate, h, modal, pageHead, toast, withBusy } from '../lib.js';
+import { api, button, cardHead, clear, confirmDialog, emptyState, formatDate, h, icon, initials, linkButton, modal, pageHead, toast, withBusy, type IconName } from '../lib.js';
 import { isAdmin, state } from '../state.js';
 
 // ------------------------------------------------------------------ Clientes potenciales
@@ -16,6 +16,8 @@ interface Lead {
   updated_at: string;
 }
 
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', web: 'Chat web', test: 'Prueba' };
+
 export async function leadsPage(): Promise<HTMLElement> {
   const box = h('div');
   let filter = '';
@@ -23,7 +25,11 @@ export async function leadsPage(): Promise<HTMLElement> {
     const rows = await api<Lead[]>(`/api/admin/leads${filter ? `?status=${filter}` : ''}`);
     clear(box);
     if (rows.length === 0) {
-      box.appendChild(h('div', { class: 'empty' }, 'Cuando un cliente muestre interés y comparta sus datos, el bot lo registrará aquí.'));
+      box.appendChild(
+        filter
+          ? emptyState('search', 'Sin resultados', 'No hay clientes potenciales con este estado.')
+          : emptyState('user-star', 'Aún no hay clientes potenciales', 'Cuando un cliente muestre interés y comparta sus datos, el bot lo registrará aquí.'),
+      );
       return;
     }
     box.appendChild(
@@ -38,30 +44,32 @@ export async function leadsPage(): Promise<HTMLElement> {
             'tbody',
             null,
             ...rows.map((l) => {
-              const sel = h('select', { 'aria-label': 'Estado' }, ...[['new', 'Nuevo'], ['contacted', 'Contactado'], ['won', 'Ganado'], ['lost', 'Perdido']].map(([v, t]) => h('option', { value: v, selected: v === l.status }, t)));
+              const sel = h('select', { 'aria-label': 'Estado', style: { width: 'auto', height: '30px' } }, ...[['new', 'Nuevo'], ['contacted', 'Contactado'], ['won', 'Ganado'], ['lost', 'Perdido']].map(([v, t]) => h('option', { value: v, selected: v === l.status }, t)));
               sel.addEventListener('change', () => void api(`/api/admin/leads/${l.id}`, { method: 'PATCH', body: { status: sel.value } }).then(() => toast('Estado actualizado')));
               return h(
                 'tr',
                 null,
-                h('td', null, h('strong', null, l.name ?? 'Sin nombre'), h('div', { class: 'muted small' }, [l.phone, l.email].filter(Boolean).join(' · '))),
+                h('td', null, h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('span', { class: 'avatar' }, initials(l.name ?? '?')), h('div', null, h('div', { style: { fontWeight: '500' } }, l.name ?? 'Sin nombre'), h('div', { class: 'muted small' }, [l.phone, l.email].filter(Boolean).join(' · '))))),
                 h('td', null, l.interest ?? ''),
                 h('td', { class: 'small', style: { maxWidth: '280px', whiteSpace: 'pre-wrap' } }, l.notes ?? ''),
-                h('td', null, l.channel ?? ''),
-                h('td', { class: 'small' }, formatDate(l.updated_at)),
+                h('td', { class: 'nowrap' }, l.channel ? (CHANNEL_LABEL[l.channel] ?? l.channel) : ''),
+                h('td', { class: 'small nowrap' }, formatDate(l.updated_at)),
                 h('td', null, sel),
                 h(
                   'td',
-                  { style: { whiteSpace: 'nowrap' } },
-                  l.conversation_id ? h('a', { class: 'btn btn-sm', href: `#/conversaciones?id=${l.conversation_id}` }, 'Ver chat') : null,
-                  h('button', {
-                    class: 'btn btn-sm btn-danger',
-                    type: 'button',
-                    onclick: async () => {
+                  { class: 'actions' },
+                  l.conversation_id ? linkButton('Ver chat', `#/conversaciones?id=${l.conversation_id}`, { icon: 'messages', size: 'sm' }) : null,
+                  button(null, {
+                    icon: 'trash',
+                    size: 'sm',
+                    kind: 'danger',
+                    title: 'Eliminar',
+                    onClick: async () => {
                       if (!(await confirmDialog('Se eliminará este cliente potencial.', 'Eliminar'))) return;
                       await api(`/api/admin/leads/${l.id}`, { method: 'DELETE' });
                       await load();
                     },
-                  }, '✕'),
+                  }),
                 ),
               );
             }),
@@ -70,13 +78,18 @@ export async function leadsPage(): Promise<HTMLElement> {
       ),
     );
   };
-  const sel = h('select', { 'aria-label': 'Filtrar' }, ...[['', 'Todos'], ['new', 'Nuevos'], ['contacted', 'Contactados'], ['won', 'Ganados'], ['lost', 'Perdidos']].map(([v, t]) => h('option', { value: v }, t)));
+  const sel = h('select', { 'aria-label': 'Filtrar por estado' }, ...[['', 'Todos los estados'], ['new', 'Nuevos'], ['contacted', 'Contactados'], ['won', 'Ganados'], ['lost', 'Perdidos']].map(([v, t]) => h('option', { value: v }, t)));
   sel.addEventListener('change', () => {
     filter = sel.value;
     void load();
   });
   await load();
-  return h('div', null, pageHead('Clientes potenciales', 'Personas interesadas que el bot identificó durante las conversaciones.', sel, h('a', { class: 'btn', href: '/api/admin/leads/export' }, 'Exportar CSV')), h('div', { class: 'card' }, box));
+  return h(
+    'div',
+    null,
+    pageHead('Clientes potenciales', 'Personas interesadas que el bot identificó durante las conversaciones.', linkButton('Exportar CSV', '/api/admin/leads/export', { icon: 'download' })),
+    h('div', { class: 'card flush' }, h('div', { class: 'toolbar' }, sel), box),
+  );
 }
 
 // ------------------------------------------------------------------ Registro
@@ -88,7 +101,14 @@ interface EventRow {
   created_at: string;
 }
 
-const EVENT_LABEL: Record<string, string> = { guardrail: '🛡️ Filtro', handoff: '🧑‍💼 Derivación', error: '⚠️ Error', rate_limit: '⏱️ Límite', channel: '📡 Canal', auth: '🔐 Acceso' };
+const EVENTS: Record<string, { label: string; icon: IconName; cls: string }> = {
+  guardrail: { label: 'Filtro', icon: 'shield-check', cls: 'badge-primary' },
+  handoff: { label: 'Derivación', icon: 'arrows-exchange', cls: 'badge-success' },
+  error: { label: 'Error', icon: 'alert-circle', cls: 'badge-danger' },
+  rate_limit: { label: 'Límite', icon: 'clock', cls: 'badge-warning' },
+  channel: { label: 'Canal', icon: 'plug-connected', cls: '' },
+  auth: { label: 'Acceso', icon: 'lock', cls: '' },
+};
 
 export async function logsPage(): Promise<HTMLElement> {
   const box = h('div');
@@ -97,7 +117,7 @@ export async function logsPage(): Promise<HTMLElement> {
     const rows = await api<EventRow[]>(`/api/admin/logs${type ? `?type=${type}` : ''}`);
     clear(box);
     if (rows.length === 0) {
-      box.appendChild(h('div', { class: 'empty' }, 'Sin eventos registrados.'));
+      box.appendChild(emptyState('list-details', 'Sin eventos registrados', 'Aquí aparecen los mensajes bloqueados, derivaciones, errores e intentos de acceso.'));
       return;
     }
     box.appendChild(
@@ -121,13 +141,14 @@ export async function logsPage(): Promise<HTMLElement> {
               } catch {
                 /* texto plano */
               }
+              const ev = EVENTS[e.type];
               return h(
                 'tr',
                 null,
-                h('td', { class: 'small', style: { whiteSpace: 'nowrap' } }, formatDate(e.created_at)),
-                h('td', { style: { whiteSpace: 'nowrap' } }, EVENT_LABEL[e.type] ?? e.type),
+                h('td', { class: 'small nowrap muted' }, formatDate(e.created_at)),
+                h('td', { class: 'nowrap' }, ev ? h('span', { class: `badge ${ev.cls}` }, icon(ev.icon, 13), ev.label) : h('span', { class: 'badge' }, e.type)),
                 h('td', { class: 'small' }, detail),
-                h('td', null, e.conversation_id ? h('a', { class: 'btn btn-sm', href: `#/conversaciones?id=${e.conversation_id}` }, 'Chat') : null),
+                h('td', { class: 'actions' }, e.conversation_id ? linkButton('Ver chat', `#/conversaciones?id=${e.conversation_id}`, { icon: 'messages', size: 'sm' }) : null),
               );
             }),
           ),
@@ -135,13 +156,13 @@ export async function logsPage(): Promise<HTMLElement> {
       ),
     );
   };
-  const sel = h('select', { 'aria-label': 'Tipo' }, h('option', { value: '' }, 'Todos'), ...Object.entries(EVENT_LABEL).map(([v, t]) => h('option', { value: v }, t)));
+  const sel = h('select', { 'aria-label': 'Tipo de evento' }, h('option', { value: '' }, 'Todos los tipos'), ...Object.entries(EVENTS).map(([v, t]) => h('option', { value: v }, t.label)));
   sel.addEventListener('change', () => {
     type = sel.value;
     void load();
   });
   await load();
-  return h('div', null, pageHead('Registro', 'Mensajes bloqueados por los guardarraíles, derivaciones, errores e intentos de acceso.', sel), h('div', { class: 'card' }, box));
+  return h('div', null, pageHead('Registro', 'Mensajes bloqueados por los guardarraíles, derivaciones, errores e intentos de acceso.'), h('div', { class: 'card flush' }, h('div', { class: 'toolbar' }, sel), box));
 }
 
 // ------------------------------------------------------------------ Cuenta, usuarios y respaldo
@@ -155,7 +176,7 @@ interface UserRow {
 
 export async function accountPage(): Promise<HTMLElement> {
   const pwd: Record<string, unknown> = { current: '', password: '' };
-  const pwdBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Cambiar contraseña');
+  const pwdBtn = button('Cambiar contraseña', { kind: 'primary', icon: 'lock' });
   pwdBtn.addEventListener('click', () =>
     void withBusy(pwdBtn, async () => {
       await api('/api/auth/password', { method: 'PUT', body: pwd });
@@ -171,11 +192,11 @@ export async function accountPage(): Promise<HTMLElement> {
     usersBox.appendChild(
       h(
         'div',
-        { class: 'table-wrap' },
+        { class: 'table-wrap bordered' },
         h(
           'table',
           null,
-          h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'Correo'), h('th', null, 'Rol'), h('th', null, 'Último acceso'), h('th', null, ''))),
+          h('thead', null, h('tr', null, h('th', null, 'Usuario'), h('th', null, 'Rol'), h('th', null, 'Último acceso'), h('th', null, ''))),
           h(
             'tbody',
             null,
@@ -183,33 +204,34 @@ export async function accountPage(): Promise<HTMLElement> {
               h(
                 'tr',
                 null,
-                h('td', null, u.name),
-                h('td', null, u.email),
-                h('td', null, u.role === 'admin' ? 'Administrador' : 'Asesor'),
-                h('td', { class: 'small' }, formatDate(u.last_login_at) || '—'),
+                h('td', null, h('div', { class: 'row', style: { flexWrap: 'nowrap' } }, h('span', { class: 'avatar' }, initials(u.name || u.email)), h('div', null, h('div', { style: { fontWeight: '500' } }, u.name), h('div', { class: 'muted small' }, u.email)))),
+                h('td', null, h('span', { class: `badge ${u.role === 'admin' ? 'badge-primary' : ''}` }, u.role === 'admin' ? 'Administrador' : 'Asesor')),
+                h('td', { class: 'small muted' }, formatDate(u.last_login_at) || 'Nunca'),
                 h(
                   'td',
-                  { style: { whiteSpace: 'nowrap' } },
-                  h('button', {
-                    class: 'btn btn-sm',
-                    type: 'button',
-                    onclick: () => {
+                  { class: 'actions' },
+                  button('Contraseña', {
+                    icon: 'key',
+                    size: 'sm',
+                    onClick: () => {
                       const d: Record<string, unknown> = { password: '' };
-                      modal(`Nueva contraseña para ${u.name}`, buildFormGrid(d, [{ type: 'password', key: 'password', label: 'Contraseña (mín. 8 caracteres)', full: true }]), [
+                      modal(`Nueva contraseña para ${u.name}`, buildFormGrid(d, [{ type: 'password', key: 'password', label: 'Contraseña (mínimo 8 caracteres)', full: true }]), [
                         { label: 'Guardar', kind: 'primary', onClick: async (close) => { await api(`/api/admin/users/${u.id}/password`, { method: 'PUT', body: d }); toast('Contraseña actualizada'); close(); } },
                       ]);
                     },
-                  }, 'Contraseña'),
+                  }),
                   u.id !== state.user?.id
-                    ? h('button', {
-                        class: 'btn btn-sm btn-danger',
-                        type: 'button',
-                        onclick: async () => {
+                    ? button(null, {
+                        icon: 'trash',
+                        size: 'sm',
+                        kind: 'danger',
+                        title: 'Eliminar usuario',
+                        onClick: async () => {
                           if (!(await confirmDialog(`Se eliminará el usuario ${u.email}.`, 'Eliminar'))) return;
                           await api(`/api/admin/users/${u.id}`, { method: 'DELETE' });
                           await loadUsers();
                         },
-                      }, '✕')
+                      })
                     : null,
                 ),
               ),
@@ -228,15 +250,15 @@ export async function accountPage(): Promise<HTMLElement> {
       buildFormGrid(d, [
         { type: 'text', key: 'name', label: 'Nombre' },
         { type: 'email', key: 'email', label: 'Correo' },
-        { type: 'password', key: 'password', label: 'Contraseña (mín. 8)' },
+        { type: 'password', key: 'password', label: 'Contraseña (mínimo 8)' },
         { type: 'select', key: 'role', label: 'Rol', options: [{ value: 'agent', label: 'Asesor (atiende conversaciones)' }, { value: 'admin', label: 'Administrador (todo)' }] },
       ]),
-      [{ label: 'Crear', kind: 'primary', onClick: async (close) => { await api('/api/admin/users', { body: d }); toast('Usuario creado'); close(); await loadUsers(); } }],
+      [{ label: 'Crear usuario', kind: 'primary', onClick: async (close) => { await api('/api/admin/users', { body: d }); toast('Usuario creado'); close(); await loadUsers(); } }],
     );
   };
 
   const backupFile = h('input', { type: 'file', accept: '.json' });
-  const restoreBtn = h('button', { class: 'btn', type: 'button' }, 'Restaurar respaldo');
+  const restoreBtn = button('Restaurar', { icon: 'restore' });
   restoreBtn.addEventListener('click', () =>
     void withBusy(restoreBtn, async () => {
       const f = backupFile.files?.[0];
@@ -253,19 +275,26 @@ export async function accountPage(): Promise<HTMLElement> {
     'div',
     null,
     pageHead('Cuenta y equipo', `Sesión iniciada como ${state.user?.email ?? ''}`),
-    h('div', { class: 'card' }, h('h2', { style: { marginBottom: '12px' } }, 'Mi contraseña'), buildFormGrid(pwd, [{ type: 'password', key: 'current', label: 'Contraseña actual' }, { type: 'password', key: 'password', label: 'Nueva contraseña (mín. 8)' }]), h('div', { class: 'form-actions' }, pwdBtn)),
+    h(
+      'div',
+      { class: 'card' },
+      cardHead('Mi contraseña'),
+      buildFormGrid(pwd, [
+        { type: 'password', key: 'current', label: 'Contraseña actual' },
+        { type: 'password', key: 'password', label: 'Nueva contraseña (mínimo 8)' },
+      ]),
+      h('div', { class: 'form-actions inline' }, pwdBtn),
+    ),
     isAdmin()
-      ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Usuarios del panel'), h('p', null, 'Los asesores pueden atender conversaciones; los administradores también configuran el bot.')), h('button', { class: 'btn btn-primary', type: 'button', onclick: addUser }, '+ Nuevo usuario')), usersBox)
+      ? h('div', { class: 'card' }, cardHead('Usuarios del panel', 'Los asesores atienden conversaciones; los administradores también configuran el bot.', button('Nuevo usuario', { icon: 'plus', kind: 'primary', size: 'sm', onClick: addUser })), usersBox)
       : null,
     isAdmin()
       ? h(
           'div',
-          { class: 'card stack' },
-          h('h2', null, 'Respaldo y plantillas'),
-          h('p', { class: 'muted' }, 'Descarga toda la configuración, el catálogo y la base de conocimiento en un archivo. Sirve como copia de seguridad o para clonar el bot para otro cliente (las API keys no se incluyen).'),
-          h('div', { class: 'row' }, h('a', { class: 'btn btn-primary', href: '/api/admin/backup' }, 'Descargar respaldo'), backupFile, restoreBtn),
+          { class: 'card' },
+          cardHead('Respaldo y plantillas', 'Descarga la configuración, el catálogo y la base de conocimiento en un archivo. Sirve como copia de seguridad o para clonar el bot para otro cliente (las API keys no se incluyen).'),
+          h('div', { class: 'row', style: { gap: '12px' } }, linkButton('Descargar respaldo', '/api/admin/backup', { icon: 'download', kind: 'primary' }), h('span', { class: 'muted small' }, 'o restaura uno:'), backupFile, restoreBtn),
         )
       : null,
   );
 }
-

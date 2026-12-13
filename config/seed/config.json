@@ -34,10 +34,10 @@
   "bot": {
     "assistantName": "Sofía",
     "tone": "amable, cercano y profesional",
-    "welcomeMessage": "¡Hola! 👋 Soy Sofía, la asistente virtual de Tienda Ejemplo. ¿En qué te puedo ayudar hoy?",
+    "welcomeMessage": "¡Hola! Soy Sofía, la asistente virtual de Tienda Ejemplo. ¿En qué te puedo ayudar hoy?",
     "quickReplies": ["Ver productos", "Formas de pago", "Ubicación y horarios", "Hablar con un asesor"],
     "showPrices": true,
-    "useEmojis": true,
+    "useEmojis": false,
     "maxReplyChars": 700,
     "captureLeads": true,
     "handoff": {

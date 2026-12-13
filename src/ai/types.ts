@@ -1,3 +1,10 @@
+/**
+ * Encabezado que separa, al final del prompt de sistema, lo que cambia en cada mensaje
+ * (fecha, nombre del cliente). Todo lo anterior es estable y los proveedores lo pueden
+ * guardar en caché: por eso lo variable va al final y no al principio.
+ */
+export const SYSTEM_VOLATILE_MARKER = '## Contexto de esta conversación';
+
 export interface ImagePart {
   mimeType: string;
   /** Contenido en base64 (sin prefijo data:). */

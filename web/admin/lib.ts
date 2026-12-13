@@ -1,7 +1,10 @@
 // Utilidades mínimas del panel: creación de elementos, API, avisos y modales.
 // Nunca se usa innerHTML con datos de usuarios para evitar XSS.
+import { icon, type IconName } from '../shared/icons.js';
 
-type Child = Node | string | number | null | undefined | false | Child[];
+export { icon, type IconName };
+
+export type Child = Node | string | number | null | undefined | false | Child[];
 type Attrs = Record<string, unknown> | null | undefined;
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -72,7 +75,7 @@ export function toast(message: string, kind: 'ok' | 'error' = 'ok'): void {
     toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.appendChild(toastHost);
   }
-  const t = h('div', { class: `toast ${kind === 'error' ? 'error' : ''}` }, message);
+  const t = h('div', { class: `toast ${kind === 'error' ? 'error' : ''}` }, icon(kind === 'error' ? 'alert-circle' : 'circle-check', 18), h('span', null, message));
   toastHost.appendChild(t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 3000);
 }
@@ -83,10 +86,13 @@ export function errorMessage(err: unknown): string {
 
 /** Ejecuta una acción mostrando el error si falla y deshabilitando el botón mientras tanto. */
 export async function withBusy(btn: HTMLButtonElement | null, fn: () => Promise<void>): Promise<void> {
-  const prev = btn?.textContent;
+  const prev = btn ? Array.from(btn.childNodes) : [];
+  const width = btn?.offsetWidth ?? 0;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Procesando…';
+    btn.classList.add('is-busy');
+    if (width) btn.style.minWidth = `${width}px`;
+    btn.replaceChildren(icon('loader-2', 16), 'Procesando…');
   }
   try {
     await fn();
@@ -95,7 +101,9 @@ export async function withBusy(btn: HTMLButtonElement | null, fn: () => Promise<
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = prev ?? '';
+      btn.classList.remove('is-busy');
+      btn.style.minWidth = '';
+      btn.replaceChildren(...prev);
     }
   }
 }
@@ -107,8 +115,12 @@ export function modal(
   actions: { label: string; kind?: 'primary' | 'danger'; onClick: (close: () => void, btn: HTMLButtonElement) => void | Promise<void> }[] = [],
   onClose?: () => void,
 ): () => void {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') close();
+  };
   const close = () => {
     if (!backdrop.isConnected) return;
+    document.removeEventListener('keydown', onKey);
     backdrop.remove();
     onClose?.();
   };
@@ -120,10 +132,17 @@ export function modal(
   const backdrop = h(
     'div',
     { class: 'modal-backdrop', onclick: (e: Event) => e.target === backdrop && close() },
-    h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('h2', null, title), content, h('div', { class: 'form-actions', style: { position: 'static', background: 'none' } }, h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancelar'), ...buttons)),
+    h(
+      'div',
+      { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'modal-head' }, h('h2', null, title), h('button', { class: 'btn-icon', type: 'button', 'aria-label': 'Cerrar', onclick: close }, icon('x'))),
+      h('div', { class: 'modal-body' }, content),
+      h('div', { class: 'modal-foot' }, h('button', { class: 'btn', type: 'button', onclick: close }, actions.length ? 'Cancelar' : 'Cerrar'), ...buttons),
+    ),
   );
+  document.addEventListener('keydown', onKey);
   document.body.appendChild(backdrop);
-  backdrop.querySelector<HTMLElement>('input, textarea, select')?.focus();
+  backdrop.querySelector<HTMLElement>('.modal-body input, .modal-body textarea, .modal-body select')?.focus();
   return close;
 }
 
@@ -160,14 +179,14 @@ export function formatDate(iso: string | null | undefined, withTime = true): str
 /** Texto con enlaces clicables y *negrita* sin usar innerHTML. */
 export function richText(text: string): DocumentFragment {
   const frag = document.createDocumentFragment();
-  const parts = text.split(/(https?:\/\/[^\s<>()]+)/g);
-  for (const part of parts) {
+  for (const part of text.split(/(https?:\/\/[^\s<>()]+)/g)) {
     if (/^https?:\/\//.test(part)) {
-      frag.appendChild(h('a', { href: part, target: '_blank', rel: 'noopener noreferrer' }, part));
+      const url = part.replace(/[.,;:!?*]+$/, '');
+      frag.appendChild(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, url));
+      if (part.length > url.length) frag.appendChild(document.createTextNode(part.slice(url.length)));
       continue;
     }
-    const bolds = part.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
-    for (const b of bolds) {
+    for (const b of part.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g)) {
       if (/^\*\*[^*]+\*\*$/.test(b)) frag.appendChild(h('strong', null, b.slice(2, -2)));
       else if (/^\*[^*\n]+\*$/.test(b)) frag.appendChild(h('strong', null, b.slice(1, -1)));
       else if (b) frag.appendChild(document.createTextNode(b));
@@ -176,8 +195,25 @@ export function richText(text: string): DocumentFragment {
   return frag;
 }
 
+/** Botón con ícono y texto opcional. */
+export function button(
+  label: string | null,
+  opts: { icon?: IconName; kind?: 'primary' | 'danger' | 'ghost'; size?: 'sm'; title?: string; disabled?: boolean; onClick?: (e: MouseEvent) => void } = {},
+): HTMLButtonElement {
+  const cls = ['btn', opts.kind ? `btn-${opts.kind}` : '', opts.size === 'sm' ? 'btn-sm' : '', label ? '' : 'btn-square'].filter(Boolean).join(' ');
+  const btn = h('button', { class: cls, type: 'button', title: opts.title,'aria-label': label ? undefined : opts.title, disabled: opts.disabled }, opts.icon ? icon(opts.icon, opts.size === 'sm' ? 16 : 17) : null, label ? h('span', null, label) : null);
+  if (opts.onClick) btn.addEventListener('click', opts.onClick);
+  return btn;
+}
+
+/** Enlace con apariencia de botón. */
+export function linkButton(label: string, href: string, opts: { icon?: IconName; kind?: 'primary'; size?: 'sm'; external?: boolean } = {}): HTMLAnchorElement {
+  const cls = ['btn', opts.kind ? `btn-${opts.kind}` : '', opts.size === 'sm' ? 'btn-sm' : ''].filter(Boolean).join(' ');
+  return h('a', { class: cls, href, target: opts.external ? '_blank' : undefined, rel: opts.external ? 'noopener' : undefined }, opts.icon ? icon(opts.icon, opts.size === 'sm' ? 16 : 17) : null, h('span', null, label));
+}
+
 export function copyButton(getText: () => string, label = 'Copiar'): HTMLButtonElement {
-  const btn = h('button', { class: 'btn btn-sm', type: 'button' }, label);
+  const btn = button(label, { icon: 'copy', size: 'sm' });
   btn.addEventListener('click', () => {
     void navigator.clipboard.writeText(getText()).then(
       () => toast('Copiado al portapapeles'),
@@ -187,8 +223,29 @@ export function copyButton(getText: () => string, label = 'Copiar'): HTMLButtonE
   return btn;
 }
 
+/** Bloque de código con botón de copiar. */
+export function codeBlock(text: string): HTMLElement {
+  return h('div', { class: 'code-block' }, h('code', null, text), copyButton(() => text));
+}
+
 export function pageHead(title: string, description?: string, ...actions: Child[]): HTMLElement {
-  return h('div', { class: 'page-head' }, h('div', null, h('h1', null, title), description ? h('p', null, description) : null), actions.length ? h('div', { class: 'row' }, ...actions) : null);
+  return h('header', { class: 'page-head' }, h('div', { class: 'page-title' }, h('h1', null, title), description ? h('p', null, description) : null), actions.length ? h('div', { class: 'page-actions' }, ...actions) : null);
+}
+
+/** Encabezado de tarjeta con ícono, título, descripción y acciones. */
+export function cardHead(title: string, description?: string | null, ...actions: Child[]): HTMLElement {
+  return h('div', { class: 'card-head' }, h('div', null, h('h2', null, title), description ? h('p', null, description) : null), actions.length ? h('div', { class: 'row' }, ...actions) : null);
+}
+
+/** Estado vacío con ícono. */
+export function emptyState(iconName: IconName, title: string, text?: string, ...actions: Child[]): HTMLElement {
+  return h('div', { class: 'empty' }, h('div', { class: 'empty-icon' }, icon(iconName, 22)), h('strong', null, title), text ? h('p', null, text) : null, actions.length ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, ...actions) : null);
+}
+
+/** Aviso con ícono. */
+export function alertBox(kind: 'info' | 'warning' | 'danger' | 'success', ...children: Child[]): HTMLElement {
+  const ic: Record<string, IconName> = { info: 'info-circle', warning: 'alert-triangle', danger: 'alert-circle', success: 'circle-check' };
+  return h('div', { class: `alert alert-${kind}`, role: kind === 'danger' ? 'alert' : undefined }, icon(ic[kind]!, 18), h('div', null, ...children));
 }
 
 export function statusBadge(state: string): HTMLElement {
@@ -210,6 +267,12 @@ export function statusBadge(state: string): HTMLElement {
   };
   const [cls, label] = map[state] ?? ['', state];
   return h('span', { class: `badge ${cls}` }, h('span', { class: 'dot' }), label);
+}
+
+/** Iniciales para avatares. */
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase() || '?';
 }
 
 /** Agrega varios hijos (ignora null/false). */
