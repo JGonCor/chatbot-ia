@@ -95,7 +95,7 @@ Todas las opciones están comentadas en [`.env.example`](.env.example).
 7. **Probar el bot:** conversa como si fueras el cliente y revisa qué hizo en cada paso.
 8. **Canales:** conecta WhatsApp y/o publica el widget.
 
-**Clonar para otro cliente:** en *Cuenta y equipo → Respaldo* descarga un archivo con toda la configuración, el catálogo y la base de conocimiento (sin API keys) y restáuralo en otra instalación. También puedes crear una carpeta como `examples/agencia-marketing` (`config.json`, `catalog.csv`, `knowledge.json`, `images/`) y arrancar con `SEED_DIR` apuntando a ella.
+**Clonar para otro cliente:** en *Cuenta y equipo → Respaldo* descarga un archivo con toda la configuración, el catálogo y la base de conocimiento (sin API keys) y restáuralo en otra instalación. También puedes crear una carpeta como `examples/agencia-marketing` (`config.json`, `catalog.csv`, `knowledge.json`, `images/`) y arrancar con `SEED_DIR` apuntando a ella. Guarda las plantillas de clientes reales en `clientes/`: esa carpeta está en `.gitignore` y no se sube al repositorio.
 
 ## Proveedores de IA
 
@@ -157,7 +157,7 @@ web/
   widget/          Widget incrustable
   chat/            Página de chat pública
 config/seed/       Plantilla genérica que se carga en el primer arranque
-examples/          Plantillas de ejemplo
+examples/          Plantillas de ejemplo (ej: agencia de marketing y publicidad)
 wordpress-plugin/  Plugin de WordPress
 tests/             Pruebas automáticas (unitarias y de extremo a extremo con IA simulada)
 ```

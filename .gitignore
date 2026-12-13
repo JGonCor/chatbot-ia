@@ -11,5 +11,8 @@ logs/
 cache/
 legacy/data/
 
+# Plantillas de clientes reales (no se suben al repositorio)
+clientes/
+
 # Imágenes de clientes (se suben desde el panel o se copian localmente)
 examples/*/images/
