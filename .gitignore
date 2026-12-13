@@ -9,7 +9,7 @@ data/
 .wwebjs_cache/
 logs/
 cache/
-legacy/data/
+legacy/
 
 # Plantillas de clientes reales (no se suben al repositorio)
 clientes/
