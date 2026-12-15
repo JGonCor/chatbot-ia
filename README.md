@@ -78,7 +78,7 @@ Comando de compilación `npm ci && npm run build`, comando de inicio `npm start`
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Primer administrador del panel. |
 | `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Modelo de IA (también configurable desde el panel). |
 | `SEED_DIR` | Plantilla que se carga en el primer arranque (`config/seed` o `examples/agencia-marketing`). |
-| `TRUST_PROXY` | `1` si está detrás de un proxy, para que los límites por IP funcionen bien. |
+| `TRUST_PROXY` | Cantidad de proxies delante del bot: `1` con solo Nginx o Caddy, `2` si además pasa por el proxy de Cloudflare. Así los límites por IP cuentan por visitante. |
 
 Todas las opciones están comentadas en [`.env.example`](.env.example).
 

@@ -107,7 +107,7 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     void api(`/api/admin/conversations/${id}/read`, { method: 'POST' }).then(loadList);
 
     const msgBox = h('div', { class: 'messages' }, ...messages.map(renderMessage));
-    const input = h('textarea', { placeholder: c.status === 'bot' ? 'Responde como asesor (el bot se pausará en este chat)' : 'Escribe tu respuesta', 'aria-label': 'Mensaje', rows: 1 });
+    const input = h('textarea', { 'aria-label': 'Mensaje', rows: 1 });
     const sendBtn = button('Enviar', { icon: 'send', kind: 'primary' });
     const send = () =>
       withBusy(sendBtn, async () => {
@@ -128,12 +128,60 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     const setStatus = (status: string) => async () => {
       await api(`/api/admin/conversations/${id}/status`, { body: { status } });
       toast(status === 'bot' ? 'El bot vuelve a responder en esta conversación' : status === 'human' ? 'Bot en pausa: atiendes tú' : 'Conversación cerrada');
-      await openThread(id);
+      await refreshThread();
       await loadList();
     };
 
+    // Cabecera, aviso de pausa y texto de ayuda dependen del estado de la conversación.
+    // Se vuelven a pintar cada vez que el estado cambia (pausa del bot, derivación a un
+    // asesor, reactivación), sin recargar la página ni perder lo que el asesor está escribiendo.
+    const headBox = h('div', { class: 'thread-head' });
+    const noticeBox = h('div');
+    let painted = '';
+    const paint = (conv: Conv) => {
+      const signature = `${conv.status}|${conv.paused_until ?? ''}|${conv.assigned_advisor ?? ''}|${conv.name ?? ''}`;
+      if (signature === painted) return;
+      painted = signature;
+      const details = [CHANNEL_LABEL[conv.channel] ?? conv.channel, conv.phone && conv.name ? `+${conv.phone.replace(/\D/g, '')}` : null, conv.assigned_advisor ? `Asesor: ${conv.assigned_advisor}` : null].filter(Boolean).join(' · ');
+      headBox.replaceChildren(
+        ...[
+          h('span', { class: 'avatar lg' }, initials(conv.name || 'V')),
+          h('div', { class: 'who' }, h('strong', null, displayName(conv)), h('span', null, channelIcon(conv.channel), details)),
+          h('span', { class: 'spacer' }),
+          statusBadge(conv.status),
+          conv.status !== 'bot'
+            ? button('Reactivar bot', { icon: 'player-play', size: 'sm', onClick: setStatus('bot') })
+            : button('Pausar bot', { icon: 'player-pause', size: 'sm', onClick: setStatus('human') }),
+          conv.status !== 'closed' ? button('Cerrar', { icon: 'archive', size: 'sm', onClick: setStatus('closed') }) : null,
+          isAdmin()
+            ? button(null, {
+                icon: 'trash',
+                size: 'sm',
+                kind: 'danger',
+                title: 'Eliminar conversación',
+                onClick: async () => {
+                  if (!(await confirmDialog('Se borrará la conversación y todos sus mensajes.', 'Eliminar'))) return;
+                  await api(`/api/admin/conversations/${id}`, { method: 'DELETE' });
+                  selected = null;
+                  threadBox.replaceChildren(placeholder());
+                  await loadList();
+                },
+              })
+            : null,
+        ].filter((n): n is HTMLElement => !!n),
+      );
+      noticeBox.replaceChildren(
+        ...(conv.status === 'human'
+          ? [h('div', { style: { padding: '12px 16px 0', background: 'var(--chat-bg)' } }, alertBox('warning', conv.paused_until ? `El bot está en pausa hasta ${formatDate(conv.paused_until)}. Responde tú o reactívalo.` : 'El bot está en pausa en esta conversación. Responde tú o reactívalo.'))]
+          : []),
+      );
+      input.placeholder = conv.status === 'bot' ? 'Responde como asesor (el bot se pausará en este chat)' : 'Escribe tu respuesta';
+    };
+
     const refreshThread = async () => {
-      const { messages: fresh } = await api<{ messages: Msg[] }>(`/api/admin/conversations/${id}?after=${lastMessageId}`);
+      if (selected !== id) return;
+      const { conversation: freshConv, messages: fresh } = await api<{ conversation: Conv; messages: Msg[] }>(`/api/admin/conversations/${id}?after=${lastMessageId}`);
+      paint(freshConv);
       for (const m of fresh) msgBox.appendChild(renderMessage(m));
       if (fresh.length) {
         lastMessageId = fresh.at(-1)!.id;
@@ -142,44 +190,9 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
     };
     (threadBox as HTMLElement & { refresh?: () => Promise<void> }).refresh = refreshThread;
 
-    const details = [CHANNEL_LABEL[c.channel] ?? c.channel, c.phone && c.name ? `+${c.phone.replace(/\D/g, '')}` : null, c.assigned_advisor ? `Asesor: ${c.assigned_advisor}` : null].filter(Boolean).join(' · ');
-
+    paint(c);
     clear(threadBox);
-    add(
-      threadBox,
-      h(
-        'div',
-        { class: 'thread-head' },
-        h('span', { class: 'avatar lg' }, initials(c.name || 'V')),
-        h('div', { class: 'who' }, h('strong', null, displayName(c)), h('span', null, channelIcon(c.channel), details)),
-        h('span', { class: 'spacer' }),
-        statusBadge(c.status),
-        c.status !== 'bot'
-          ? button('Reactivar bot', { icon: 'player-play', size: 'sm', onClick: setStatus('bot') })
-          : button('Pausar bot', { icon: 'player-pause', size: 'sm', onClick: setStatus('human') }),
-        c.status !== 'closed' ? button('Cerrar', { icon: 'archive', size: 'sm', onClick: setStatus('closed') }) : null,
-        isAdmin()
-          ? button(null, {
-              icon: 'trash',
-              size: 'sm',
-              kind: 'danger',
-              title: 'Eliminar conversación',
-              onClick: async () => {
-                if (!(await confirmDialog('Se borrará la conversación y todos sus mensajes.', 'Eliminar'))) return;
-                await api(`/api/admin/conversations/${id}`, { method: 'DELETE' });
-                selected = null;
-                threadBox.replaceChildren(placeholder());
-                await loadList();
-              },
-            })
-          : null,
-      ),
-      c.status === 'human'
-        ? h('div', { style: { padding: '12px 16px 0', background: 'var(--chat-bg)' } }, alertBox('warning', c.paused_until ? `El bot está en pausa hasta ${formatDate(c.paused_until)}. Responde tú o reactívalo.` : 'El bot está en pausa en esta conversación. Responde tú o reactívalo.'))
-        : null,
-      msgBox,
-      h('div', { class: 'composer' }, input, sendBtn),
-    );
+    add(threadBox, headBox, noticeBox, msgBox, h('div', { class: 'composer' }, input, sendBtn));
     msgBox.scrollTop = msgBox.scrollHeight;
     await loadList();
   };

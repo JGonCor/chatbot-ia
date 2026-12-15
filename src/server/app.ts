@@ -24,7 +24,9 @@ function resolvePublicDir(): string {
 export function createApp(): express.Express {
   const app = express();
   const publicDir = resolvePublicDir();
-  if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY === 'true' ? 1 : env.TRUST_PROXY);
+  // Un número ("1") es la cantidad de proxies de confianza; como texto, Express lo tomaría como una IP
+  // y dejaría de leer X-Forwarded-For: todos los visitantes compartirían un mismo límite de solicitudes.
+  if (env.TRUST_PROXY) app.set('trust proxy', env.TRUST_PROXY === 'true' ? 1 : /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY);
   app.disable('x-powered-by');
 
   app.use(
