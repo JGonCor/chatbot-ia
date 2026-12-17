@@ -1,18 +1,28 @@
-import { buildFormGrid, type FieldSpec } from '../forms.js';
+import { buildFormGrid, getPath, setPath, type FieldSpec } from '../forms.js';
+import { modelPicker } from '../model-picker.js';
 import { alertBox, api, button, clear, h, modal, pageHead, toast, withBusy } from '../lib.js';
 import { isAdmin } from '../state.js';
 
 type Obj = Record<string, unknown>;
 
+export interface FormCtx {
+  /** Vuelve a dibujar el formulario (p. ej. cuando una opción cambia los campos que dependen de ella). */
+  rerender: () => void;
+  /** Marca el formulario con cambios sin guardar. */
+  markDirty: () => void;
+  isAdmin: boolean;
+}
+
 /** Página genérica de configuración: carga, edita y guarda una sección. */
-export async function settingsPage(key: string, title: string, description: string, fields: (data: Obj) => FieldSpec[], extra?: (data: Obj) => Node | null): Promise<HTMLElement> {
+export async function settingsPage(key: string, title: string, description: string, fields: (data: Obj, ctx: FormCtx) => FieldSpec[], extra?: (data: Obj) => Node | null): Promise<HTMLElement> {
   const res = await api<{ value: Obj; envManaged: string[] }>(`/api/admin/settings/${key}`);
   const data = res.value;
   let dirty = false;
   const formBox = h('div');
+  const ctx: FormCtx = { rerender: () => render(), markDirty: () => (dirty = true), isAdmin: isAdmin() };
   const render = () => {
     clear(formBox);
-    formBox.appendChild(buildFormGrid(data, fields(data), res.envManaged, () => (dirty = true)));
+    formBox.appendChild(buildFormGrid(data, fields(data, ctx), res.envManaged, () => (dirty = true)));
   };
   render();
 
@@ -39,18 +49,93 @@ export async function settingsPage(key: string, title: string, description: stri
 }
 
 // ------------------------------------------------------------------ Negocio
-export const businessPage = () =>
-  settingsPage('business', 'Negocio', 'Todo lo que el bot sabe de la empresa. Mientras más completo, mejores respuestas.', () => [
+/** País → moneda y zona horaria habituales (se proponen al cambiar el país). */
+const COUNTRIES: { name: string; currency: string; timezone: string }[] = [
+  { name: 'Argentina', currency: 'ARS', timezone: 'America/Argentina/Buenos_Aires' },
+  { name: 'Bolivia', currency: 'BOB', timezone: 'America/La_Paz' },
+  { name: 'Brasil', currency: 'BRL', timezone: 'America/Sao_Paulo' },
+  { name: 'Canadá', currency: 'CAD', timezone: 'America/Toronto' },
+  { name: 'Chile', currency: 'CLP', timezone: 'America/Santiago' },
+  { name: 'Colombia', currency: 'COP', timezone: 'America/Bogota' },
+  { name: 'Costa Rica', currency: 'CRC', timezone: 'America/Costa_Rica' },
+  { name: 'Cuba', currency: 'CUP', timezone: 'America/Havana' },
+  { name: 'Ecuador', currency: 'USD', timezone: 'America/Guayaquil' },
+  { name: 'El Salvador', currency: 'USD', timezone: 'America/El_Salvador' },
+  { name: 'España', currency: 'EUR', timezone: 'Europe/Madrid' },
+  { name: 'Estados Unidos', currency: 'USD', timezone: 'America/New_York' },
+  { name: 'Guatemala', currency: 'GTQ', timezone: 'America/Guatemala' },
+  { name: 'Honduras', currency: 'HNL', timezone: 'America/Tegucigalpa' },
+  { name: 'México', currency: 'MXN', timezone: 'America/Mexico_City' },
+  { name: 'Nicaragua', currency: 'NIO', timezone: 'America/Managua' },
+  { name: 'Panamá', currency: 'USD', timezone: 'America/Panama' },
+  { name: 'Paraguay', currency: 'PYG', timezone: 'America/Asuncion' },
+  { name: 'Perú', currency: 'PEN', timezone: 'America/Lima' },
+  { name: 'Portugal', currency: 'EUR', timezone: 'Europe/Lisbon' },
+  { name: 'Puerto Rico', currency: 'USD', timezone: 'America/Puerto_Rico' },
+  { name: 'República Dominicana', currency: 'DOP', timezone: 'America/Santo_Domingo' },
+  { name: 'Uruguay', currency: 'UYU', timezone: 'America/Montevideo' },
+  { name: 'Venezuela', currency: 'VES', timezone: 'America/Caracas' },
+];
+
+const supported = (kind: 'currency' | 'timeZone', fallback: string[]): string[] => {
+  try {
+    return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf(kind);
+  } catch {
+    return fallback;
+  }
+};
+
+function currencyOptions(): { value: string; label: string }[] {
+  const names = new Intl.DisplayNames(['es'], { type: 'currency' });
+  return supported('currency', COUNTRIES.map((c) => c.currency)).map((c) => ({ value: c, label: `${c} · ${names.of(c) ?? c}` }));
+}
+
+function timezoneOptions(): { value: string; label: string }[] {
+  return supported('timeZone', COUNTRIES.map((c) => c.timezone)).map((z) => ({ value: z, label: z.replace(/_/g, ' ') }));
+}
+
+export async function businessPage(): Promise<HTMLElement> {
+  // Usuarios del panel para ligarlos a los asesores (solo los administradores pueden listarlos).
+  const panelUsers = isAdmin() ? await api<{ email: string; name: string }[]>('/api/admin/users').catch(() => []) : [];
+  const currencies = currencyOptions();
+  const timezones = timezoneOptions();
+  return settingsPage('business', 'Negocio', 'Todo lo que el bot sabe de la empresa. Mientras más completo, mejores respuestas.', (data, ctx) => [
     { type: 'text', key: 'name', label: 'Nombre del negocio' },
     { type: 'text', key: 'industry', label: 'Sector', placeholder: 'Ej: Venta de celulares y electrodomésticos' },
     { type: 'textarea', key: 'description', label: 'Descripción', rows: 3, help: 'Qué vende, a quién, qué lo diferencia.' },
     { type: 'url', key: 'website', label: 'Sitio web' },
     { type: 'text', key: 'phone', label: 'Teléfono de contacto' },
     { type: 'email', key: 'email', label: 'Correo de contacto' },
-    { type: 'text', key: 'country', label: 'País' },
-    { type: 'text', key: 'currency', label: 'Moneda', placeholder: 'COP, USD, MXN…' },
-    { type: 'text', key: 'timezone', label: 'Zona horaria', placeholder: 'America/Bogota' },
-    { type: 'select', key: 'language', label: 'Idioma principal', options: [{ value: 'es', label: 'Español' }, { value: 'en', label: 'Inglés' }, { value: 'pt', label: 'Portugués' }] },
+    {
+      type: 'select',
+      key: 'country',
+      label: 'País',
+      help: 'Al cambiarlo se proponen su moneda y zona horaria.',
+      options: COUNTRIES.map((c) => ({ value: c.name, label: c.name })),
+      onChange: (value) => {
+        const c = COUNTRIES.find((x) => x.name === value);
+        if (c) {
+          data.currency = c.currency;
+          data.timezone = c.timezone;
+          ctx.rerender();
+        }
+      },
+    },
+    { type: 'select', key: 'currency', label: 'Moneda', options: currencies },
+    { type: 'select', key: 'timezone', label: 'Zona horaria', options: timezones },
+    {
+      type: 'select',
+      key: 'language',
+      label: 'Idioma principal',
+      options: [
+        { value: 'es', label: 'Español' },
+        { value: 'en', label: 'Inglés' },
+        { value: 'pt', label: 'Portugués' },
+        { value: 'fr', label: 'Francés' },
+        { value: 'it', label: 'Italiano' },
+        { value: 'de', label: 'Alemán' },
+      ],
+    },
     { type: 'textarea', key: 'hours', label: 'Horario de atención', rows: 2 },
     { type: 'textarea', key: 'shipping', label: 'Envíos y entregas', rows: 2 },
     { type: 'list', key: 'paymentMethods', label: 'Medios de pago', placeholder: 'Ej: Nequi', addLabel: 'Agregar medio de pago' },
@@ -73,24 +158,46 @@ export const businessPage = () =>
       type: 'repeater',
       key: 'advisors',
       label: 'Asesores humanos',
-      help: 'Personas a las que el bot deriva clientes. El número va en formato internacional sin "+" (ej: 573001234567).',
+      help: 'Personas a las que el bot deriva clientes (el modo se elige en Asistente). El WhatsApp es obligatorio para compartir el enlace del asesor; va en formato internacional sin "+" (ej: 573001234567).',
       itemLabel: 'Asesor',
-      newItem: () => ({ name: '', phone: '', active: true, notes: '' }),
+      newItem: () => ({ name: '', phone: '', active: true, userEmail: '', notes: '' }),
       fields: [
         { type: 'text', key: 'name', label: 'Nombre' },
         { type: 'text', key: 'phone', label: 'WhatsApp', placeholder: '573001234567' },
+        panelUsers.length
+          ? {
+              type: 'select',
+              key: 'userEmail',
+              label: 'Usuario del panel',
+              help: 'Para que vea sus conversaciones en "Asignadas a mí".',
+              options: [{ value: '', label: 'Ninguno' }, ...panelUsers.map((u) => ({ value: u.email.toLowerCase(), label: `${u.name} (${u.email})` }))],
+            }
+          : { type: 'email', key: 'userEmail', label: 'Correo del usuario del panel (opcional)', help: 'Para que vea sus conversaciones en "Asignadas a mí".' },
         { type: 'toggle', key: 'active', label: 'Activo' },
       ],
     },
   ]);
+}
 
 // ------------------------------------------------------------------ Asistente
-export const botPage = () =>
-  settingsPage(
+export async function botPage(): Promise<HTMLElement> {
+  const business = await api<{ value: { advisors?: { name: string; phone: string; active: boolean }[] } }>('/api/admin/settings/business');
+  const active = (business.value.advisors ?? []).filter((a) => a.active);
+  const withPhone = active.filter((a) => a.phone);
+  const advisorsNote = (data: Obj): Node => {
+    const mode = getPath(data, 'handoff.mode');
+    const link = h('a', { href: '#/negocio' }, 'Negocio → Asesores humanos');
+    if (active.length === 0) return alertBox('warning', 'No hay asesores activos. El equipo responderá desde el panel. Agrégalos en ', link, '.');
+    if (mode === 'link' && withPhone.length === 0)
+      return alertBox('warning', 'Ningún asesor activo tiene WhatsApp, así que no hay enlace que compartir: el bot pasará la conversación al panel (modo mismo chat). Agrega los números en ', link, '.');
+    const names = (mode === 'link' ? withPhone : active).map((a) => a.name).join(', ');
+    return alertBox('info', `Asesores que reciben clientes: ${names}. Se editan en `, link, '.');
+  };
+  return settingsPage(
     'bot',
     'Asistente',
     'Personalidad, mensajes y comportamiento del bot.',
-    () => [
+    (data, ctx) => [
       { type: 'text', key: 'assistantName', label: 'Nombre del asistente' },
       { type: 'text', key: 'tone', label: 'Tono', placeholder: 'amable, cercano y profesional' },
       { type: 'textarea', key: 'welcomeMessage', label: 'Mensaje de bienvenida', rows: 2, help: 'Se envía cuando alguien saluda por primera vez (sin gastar IA).' },
@@ -116,7 +223,9 @@ export const botPage = () =>
           { value: 'link', label: 'Compartir el WhatsApp del asesor (enlace wa.me)' },
           { value: 'inbox', label: 'El equipo responde en este mismo chat (panel / app WhatsApp Business)' },
         ],
+        onChange: () => ctx.rerender(),
       },
+      { type: 'custom', full: true, render: () => advisorsNote(data) },
       { type: 'select', key: 'handoff.strategy', label: 'Reparto entre asesores', options: [{ value: 'round_robin', label: 'Por turnos' }, { value: 'random', label: 'Aleatorio' }] },
       { type: 'number', key: 'handoff.pauseHours', label: 'Horas de pausa del bot al pasar a humano', min: 0, max: 720, help: '0 = la pausa dura hasta que la reactives manualmente.' },
       { type: 'textarea', key: 'handoff.message', label: 'Mensaje al derivar (modo enlace)', rows: 2, help: 'Usa {advisor} para el nombre y {link} para el enlace.' },
@@ -134,6 +243,7 @@ export const botPage = () =>
       return h('div', { class: 'row', style: { marginBottom: '16px' } }, btn, h('span', { class: 'muted small' }, 'Se arma automáticamente con los datos del negocio, el catálogo y estas opciones.'));
     },
   );
+}
 
 // ------------------------------------------------------------------ Guardarraíles
 export const guardrailsPage = () =>
@@ -172,55 +282,148 @@ interface ProviderInfo {
   needsKey: boolean;
   keyUrl: string;
   modelExamples: string[];
+  transcribes: boolean;
+  transcriptionModel: string | null;
 }
+
+const TRANSCRIPTION_SERVICES = ['openai', 'groq', 'gemini'] as const;
 
 export async function aiPage(): Promise<HTMLElement> {
   const providers = await api<ProviderInfo[]>('/api/admin/ai/providers');
   const find = (id: unknown) => providers.find((p) => p.id === id) ?? providers[0]!;
-  let page: HTMLElement | null = null;
-  // Al cambiar de proveedor se actualizan las sugerencias de modelo.
-  const onProviderChange = (value: string) => {
-    const info = find(value);
-    const model = page?.querySelector<HTMLInputElement>('input[list]');
-    if (!model) return;
-    model.placeholder = info.defaultModel ? `Por defecto: ${info.defaultModel}` : 'Nombre del modelo';
-    const dl = document.getElementById(model.getAttribute('list') ?? '');
-    if (dl) {
-      clear(dl);
-      info.modelExamples.forEach((m) => dl.appendChild(h('option', { value: m })));
-    }
-  };
-  page = await settingsPage(
+
+  return settingsPage(
     'ai',
     'Inteligencia artificial',
-    'Elige el proveedor y el modelo. Solo necesitas pegar la API key; puedes cambiar de proveedor en cualquier momento.',
-    (data) => {
+    'Elige el proveedor, pega su API key y escoge un modelo de los disponibles en tu cuenta. Cada proveedor guarda su propia clave.',
+    (data, ctx) => {
       const info = find(data.provider);
-      return [
-        { type: 'select', key: 'provider', label: 'Proveedor', options: providers.map((p) => ({ value: p.id, label: p.label })), onChange: onProviderChange },
-        { type: 'text', key: 'model', label: 'Modelo', placeholder: info.defaultModel ? `Por defecto: ${info.defaultModel}` : 'Nombre del modelo', datalist: () => info.modelExamples },
-        { type: 'secret', key: 'apiKey', label: 'API key', help: info.keyUrl ? `Obtén tu clave en ${info.keyUrl}` : undefined, full: true },
-        { type: 'url', key: 'baseUrl', label: 'URL base (opcional)', placeholder: info.baseUrl || 'https://…/v1', help: 'Solo para Ollama, servidores compatibles con OpenAI o proxies.', full: true },
-        { type: 'number', key: 'temperature', label: 'Creatividad (temperatura)', min: 0, max: 1.5, step: 0.1, help: '0.2–0.5 recomendado para ventas: respuestas precisas.' },
-        { type: 'number', key: 'maxTokens', label: 'Tokens máximos por respuesta', min: 64, max: 8192 },
-        { type: 'text', key: 'classifierModel', label: 'Modelo para el filtro de temas (opcional)', placeholder: 'Vacío = mismo modelo', help: 'Puedes usar uno más barato y rápido del mismo proveedor.' },
-        { type: 'toggle', key: 'vision', label: 'El modelo entiende imágenes' },
-        { type: 'heading', label: 'Transcripción de notas de voz' },
+      const keys = (data.apiKeys ?? {}) as Record<string, string>;
+      const t = (data.transcription ?? {}) as Record<string, string>;
+      const hasKey = (id: string) => !!keys[id] || (id === data.provider && !!data.apiKey && data.apiKey !== '');
+      const draft = () => data;
+
+      // Selectores de modelo: comparten la consulta a la API y se recargan si cambia la clave o la URL.
+      const pickers: { reload: (refresh?: boolean) => void }[] = [];
+      const reloadAll = () => pickers.forEach((p) => p.reload());
+
+      const chatModel = modelPicker({
+        label: 'Modelo',
+        purpose: 'chat',
+        emptyLabel: info.defaultModel ? `Por defecto: ${info.defaultModel}` : 'Elige un modelo',
+        get: () => String(data.model ?? ''),
+        set: (v) => {
+          data.model = v;
+          ctx.markDirty();
+        },
+        draft,
+        disabled: !ctx.isAdmin,
+        onPick: (m) => {
+          // Si la API dice si el modelo ve imágenes, el interruptor se ajusta solo.
+          if (m && typeof m.vision === 'boolean' && m.vision !== data.vision) {
+            data.vision = m.vision;
+            ctx.rerender();
+          }
+        },
+      });
+      const classifierModel = modelPicker({
+        label: 'Modelo para el filtro de temas (opcional)',
+        help: 'Puedes usar uno más barato y rápido del mismo proveedor.',
+        purpose: 'chat',
+        emptyLabel: 'Mismo modelo de la conversación',
+        get: () => String(data.classifierModel ?? ''),
+        set: (v) => {
+          data.classifierModel = v;
+          ctx.markDirty();
+        },
+        draft,
+        disabled: !ctx.isAdmin,
+      });
+      pickers.push(chatModel, classifierModel);
+
+      // Servicio de transcripción efectivo.
+      const autoService = info.transcribes ? info.id : null;
+      const service = t.provider === 'auto' ? autoService : t.provider === 'none' ? null : t.provider;
+      const serviceInfo = service ? find(service) : null;
+      const transcriptionOptions = [
+        { value: 'auto', label: info.transcribes ? `Automático (usa ${info.label})` : `Automático: ${info.label} no transcribe audio` },
+        ...TRANSCRIPTION_SERVICES.map((id) => ({ value: id, label: `${find(id).label}${hasKey(id) ? '' : ' (falta su API key)'}` })),
+        { value: 'none', label: 'Desactivado' },
+      ];
+
+      const fields: FieldSpec[] = [
         {
           type: 'select',
-          key: 'transcription.provider',
-          label: 'Servicio',
-          options: [
-            { value: 'auto', label: 'Automático (usa el proveedor principal si puede)' },
-            { value: 'openai', label: 'OpenAI' },
-            { value: 'groq', label: 'Groq (Whisper, muy económico)' },
-            { value: 'gemini', label: 'Google Gemini' },
-            { value: 'none', label: 'Desactivado' },
-          ],
+          key: 'provider',
+          label: 'Proveedor',
+          options: providers.map((p) => ({ value: p.id, label: `${p.label}${hasKey(p.id) ? ' · clave guardada' : ''}` })),
+          onChange: () => {
+            // El modelo y la URL eran del proveedor anterior: se limpian para no mezclar.
+            data.model = '';
+            data.classifierModel = '';
+            data.baseUrl = '';
+            ctx.rerender();
+          },
         },
-        { type: 'text', key: 'transcription.model', label: 'Modelo de transcripción (opcional)' },
-        { type: 'secret', key: 'transcription.apiKey', label: 'API key de transcripción (opcional)', help: 'Solo si es un proveedor distinto al principal. Claude (Anthropic) no transcribe audio: usa OpenAI, Groq o Gemini.', full: true },
+        { type: 'custom', render: () => chatModel.el },
+        {
+          type: 'secret',
+          key: `apiKeys.${info.id}`,
+          label: info.needsKey ? `API key de ${info.label}` : 'API key (solo si tu servidor la pide)',
+          help: info.keyUrl ? `Obtén tu clave en ${info.keyUrl}` : undefined,
+          full: true,
+          onCommit: reloadAll,
+        },
+        {
+          type: 'url',
+          key: 'baseUrl',
+          label: info.needsKey ? 'URL base (opcional)' : 'URL base del servidor',
+          placeholder: info.baseUrl || 'https://…/v1',
+          help: info.needsKey ? 'Déjala vacía salvo que uses un proxy.' : 'Dirección del servidor compatible con OpenAI, terminada en /v1.',
+          full: true,
+          onCommit: reloadAll,
+        },
+        { type: 'number', key: 'temperature', label: 'Creatividad (temperatura)', min: 0, max: 1.5, step: 0.1, help: '0.2–0.5 recomendado para ventas: respuestas precisas.' },
+        { type: 'number', key: 'maxTokens', label: 'Tokens máximos por respuesta', min: 64, max: 8192 },
+        { type: 'custom', render: () => classifierModel.el },
+        { type: 'toggle', key: 'vision', label: 'El modelo entiende imágenes', help: 'Se ajusta solo al elegir un modelo cuando la API informa si acepta imágenes.' },
+        { type: 'heading', label: 'Transcripción de notas de voz' },
+        { type: 'select', key: 'transcription.provider', label: 'Servicio', options: transcriptionOptions, onChange: () => ctx.rerender() },
       ];
+
+      if (t.provider === 'auto' && !autoService) {
+        fields.push({
+          type: 'custom',
+          full: true,
+          render: () => alertBox('warning', `${info.label} no transcribe notas de voz. Elige OpenAI, Groq o Gemini (con su API key) para que el bot entienda los audios.`),
+        });
+      }
+      if (service && serviceInfo) {
+        if (service !== data.provider) {
+          fields.push({
+            type: 'secret',
+            key: `apiKeys.${service}`,
+            label: `API key de ${serviceInfo.label}`,
+            help: `Se usa solo para transcribir. ${serviceInfo.keyUrl ? `Obtén tu clave en ${serviceInfo.keyUrl}` : ''}`,
+            full: true,
+            onCommit: () => transcriptionModel.reload(),
+          });
+        }
+        const transcriptionModel = modelPicker({
+          label: 'Modelo de transcripción',
+          purpose: 'transcription',
+          emptyLabel: `Por defecto: ${service === 'gemini' && t.provider === 'auto' && data.model ? String(data.model) : (serviceInfo.transcriptionModel ?? '')}`,
+          get: () => String(t.model ?? ''),
+          set: (v) => {
+            setPath(data, 'transcription.model', v);
+            ctx.markDirty();
+          },
+          draft,
+          disabled: !ctx.isAdmin,
+        });
+        fields.push({ type: 'custom', render: () => transcriptionModel.el });
+      }
+      return fields;
     },
     (data) => {
       const result = h('div', { class: 'small' });
@@ -239,5 +442,4 @@ export async function aiPage(): Promise<HTMLElement> {
       return h('div', { class: 'card', style: { marginBottom: '16px' } }, h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '14px' } }, btn, h('div', { style: { flex: '1', minWidth: '240px' } }, result, h('p', { class: 'muted small', style: { marginTop: result.childNodes.length ? '6px' : '7px' } }, 'La prueba usa los valores del formulario aunque todavía no los hayas guardado.'))));
     },
   );
-  return page;
 }

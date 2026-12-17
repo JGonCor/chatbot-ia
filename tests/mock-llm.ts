@@ -25,6 +25,11 @@ export async function startMockLlm(): Promise<MockLlm> {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
+      if (req.method === 'GET' && req.url?.endsWith('/models')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model' }, { id: 'mock-model-mini' }, { id: 'whisper-1' }] }));
+        return;
+      }
       const data = JSON.parse(body || '{}') as { messages: Msg[]; tools?: unknown[] };
       requests.push(data);
       const system = textOf(data.messages[0]);

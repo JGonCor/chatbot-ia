@@ -74,9 +74,14 @@ export const conversations = {
     return get<Conversation>('SELECT * FROM conversations WHERE channel = ? AND external_id = ?', channel, externalId);
   },
 
-  list(opts: { status?: string; channel?: string; q?: string; limit?: number; offset?: number } = {}): { items: Conversation[]; total: number } {
+  list(opts: { status?: string; channel?: string; q?: string; advisors?: string[]; limit?: number; offset?: number } = {}): { items: Conversation[]; total: number } {
     const where: string[] = ["channel != 'test'"];
     const params: (string | number)[] = [];
+    if (opts.advisors) {
+      if (opts.advisors.length === 0) return { items: [], total: 0 };
+      where.push(`assigned_advisor COLLATE NOCASE IN (${opts.advisors.map(() => '?').join(', ')})`);
+      params.push(...opts.advisors);
+    }
     if (opts.status) {
       where.push('status = ?');
       params.push(opts.status);

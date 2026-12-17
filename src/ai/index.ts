@@ -1,6 +1,7 @@
 import { run, now } from '../db/database.js';
 import { settings } from '../settings/store.js';
-import type { AiProviderId, AiSettings } from '../settings/schema.js';
+import type { AiProviderId, AiSettings, TranscriptionProviderId } from '../settings/schema.js';
+import { listModels, type ModelList, type ModelPurpose } from './models.js';
 import { AnthropicProvider } from './providers/anthropic.js';
 import { GeminiProvider } from './providers/gemini.js';
 import { OpenAiCompatibleProvider, OpenAiTranscriber } from './providers/openai.js';
@@ -14,7 +15,16 @@ export interface ProviderInfo {
   needsKey: boolean;
   keyUrl: string;
   modelExamples: string[];
+  /** Puede transcribir notas de voz (con el modo Automático). */
+  transcribes: boolean;
 }
+
+/** Modelos de transcripción por defecto y sugeridos de cada servicio. */
+export const TRANSCRIPTION_MODELS: Record<TranscriptionProviderId, { defaultModel: string; examples: string[] }> = {
+  openai: { defaultModel: 'gpt-4o-mini-transcribe', examples: ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'whisper-1'] },
+  groq: { defaultModel: 'whisper-large-v3-turbo', examples: ['whisper-large-v3-turbo', 'whisper-large-v3'] },
+  gemini: { defaultModel: 'gemini-2.5-flash', examples: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'] },
+};
 
 /** Catálogo de proveedores soportados. Los modelos son sugerencias: se puede escribir cualquiera. */
 export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
@@ -25,6 +35,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'gpt-4.1-mini',
     needsKey: true,
     keyUrl: 'https://platform.openai.com/api-keys',
+    transcribes: true,
     modelExamples: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4o'],
   },
   anthropic: {
@@ -34,6 +45,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'claude-haiku-5-5',
     needsKey: true,
     keyUrl: 'https://console.anthropic.com/settings/keys',
+    transcribes: false,
     modelExamples: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
   },
   gemini: {
@@ -43,6 +55,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'gemini-2.5-flash',
     needsKey: true,
     keyUrl: 'https://aistudio.google.com/apikey',
+    transcribes: true,
     modelExamples: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
   },
   openrouter: {
@@ -52,6 +65,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'openai/gpt-4.1-mini',
     needsKey: true,
     keyUrl: 'https://openrouter.ai/keys',
+    transcribes: false,
     modelExamples: ['openai/gpt-4.1-mini', 'anthropic/claude-haiku-5-5', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
   },
   groq: {
@@ -61,6 +75,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'llama-3.3-70b-versatile',
     needsKey: true,
     keyUrl: 'https://console.groq.com/keys',
+    transcribes: true,
     modelExamples: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
   },
   deepseek: {
@@ -70,6 +85,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'deepseek-chat',
     needsKey: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
+    transcribes: false,
     modelExamples: ['deepseek-chat'],
   },
   mistral: {
@@ -79,6 +95,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'mistral-small-latest',
     needsKey: true,
     keyUrl: 'https://console.mistral.ai/api-keys',
+    transcribes: false,
     modelExamples: ['mistral-small-latest', 'mistral-large-latest'],
   },
   xai: {
@@ -88,6 +105,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'grok-3-mini',
     needsKey: true,
     keyUrl: 'https://console.x.ai',
+    transcribes: false,
     modelExamples: ['grok-3-mini', 'grok-3'],
   },
   ollama: {
@@ -97,6 +115,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: 'llama3.1',
     needsKey: false,
     keyUrl: 'https://ollama.com',
+    transcribes: false,
     modelExamples: ['llama3.1', 'qwen2.5', 'mistral'],
   },
   openai_compatible: {
@@ -106,6 +125,7 @@ export const PROVIDERS: Record<AiProviderId, ProviderInfo> = {
     defaultModel: '',
     needsKey: false,
     keyUrl: '',
+    transcribes: false,
     modelExamples: [],
   },
 };
@@ -135,28 +155,45 @@ export function buildProvider(ai: AiSettings): LlmProvider {
   }
 }
 
-/** Elige el servicio de transcripción de audios según la configuración. */
-export function buildTranscriber(ai: AiSettings): Transcriber | null {
+/** Clave guardada para un proveedor (la del principal si coincide). */
+function keyFor(ai: AiSettings, provider: AiProviderId): string {
+  return (provider === ai.provider ? ai.apiKey : '') || ai.apiKeys[provider] || '';
+}
+
+/** Servicio de transcripción que se usará según la configuración (o null si no hay). */
+export function resolveTranscription(ai: AiSettings): { provider: TranscriptionProviderId; apiKey: string; model: string; baseUrl: string } | null {
   const t = ai.transcription;
   if (t.provider === 'none') return null;
-  if (t.provider === 'openai') {
-    const key = t.apiKey || (ai.provider === 'openai' ? ai.apiKey : '');
-    return key ? new OpenAiTranscriber('openai', key, t.model || 'gpt-4o-mini-transcribe', PROVIDERS.openai.baseUrl) : null;
+  const provider: TranscriptionProviderId | null = t.provider === 'auto' ? (PROVIDERS[ai.provider].transcribes ? (ai.provider as TranscriptionProviderId) : null) : t.provider;
+  if (!provider) return null;
+  const apiKey = t.apiKey || keyFor(ai, provider);
+  if (!apiKey) return null;
+  // Con Automático se respeta la URL base del principal (proxy); con un servicio elegido, la oficial.
+  const baseUrl = (provider === ai.provider && ai.baseUrl) || PROVIDERS[provider].baseUrl;
+  const model = t.model || (provider === 'gemini' && ai.provider === 'gemini' && t.provider === 'auto' ? ai.model : '') || TRANSCRIPTION_MODELS[provider].defaultModel;
+  return { provider, apiKey, model, baseUrl };
+}
+
+/** Elige el servicio de transcripción de audios según la configuración. */
+export function buildTranscriber(ai: AiSettings): Transcriber | null {
+  const r = resolveTranscription(ai);
+  if (!r) return null;
+  return r.provider === 'gemini' ? new GeminiProvider(r.apiKey, r.model, r.baseUrl) : new OpenAiTranscriber(r.provider, r.apiKey, r.model, r.baseUrl);
+}
+
+/** Modelos disponibles para la conversación o la transcripción, consultados a la API. */
+export function availableModels(ai: AiSettings, purpose: ModelPurpose, opts: { refresh?: boolean } = {}): Promise<ModelList> {
+  if (purpose === 'transcription') {
+    const r = resolveTranscription(ai);
+    const provider: TranscriptionProviderId | null = r?.provider ?? (ai.transcription.provider === 'auto' || ai.transcription.provider === 'none' ? null : ai.transcription.provider);
+    if (!provider) return Promise.resolve({ source: 'fallback', models: [], error: 'Elige un servicio de transcripción.', fetchedAt: new Date().toISOString() });
+    return listModels(
+      { provider, apiKey: r?.apiKey ?? '', baseUrl: r?.baseUrl ?? PROVIDERS[provider].baseUrl, purpose, fallback: TRANSCRIPTION_MODELS[provider].examples },
+      opts,
+    );
   }
-  if (t.provider === 'groq') {
-    const key = t.apiKey || (ai.provider === 'groq' ? ai.apiKey : '');
-    return key ? new OpenAiTranscriber('groq', key, t.model || 'whisper-large-v3-turbo', PROVIDERS.groq.baseUrl) : null;
-  }
-  if (t.provider === 'gemini') {
-    const key = t.apiKey || (ai.provider === 'gemini' ? ai.apiKey : '');
-    return key ? new GeminiProvider(key, t.model || 'gemini-2.5-flash') : null;
-  }
-  // auto: usa el proveedor principal si sabe transcribir.
-  if (!ai.apiKey) return null;
-  if (ai.provider === 'openai') return new OpenAiTranscriber('openai', ai.apiKey, t.model || 'gpt-4o-mini-transcribe', ai.baseUrl || PROVIDERS.openai.baseUrl);
-  if (ai.provider === 'groq') return new OpenAiTranscriber('groq', ai.apiKey, t.model || 'whisper-large-v3-turbo', PROVIDERS.groq.baseUrl);
-  if (ai.provider === 'gemini') return new GeminiProvider(ai.apiKey, t.model || ai.model || PROVIDERS.gemini.defaultModel, ai.baseUrl || undefined);
-  return null;
+  const info = PROVIDERS[ai.provider];
+  return listModels({ provider: ai.provider, apiKey: ai.apiKey, baseUrl: ai.baseUrl || info.baseUrl, purpose, fallback: info.modelExamples }, opts);
 }
 
 function recordUsage(provider: string, res: ChatResponse): void {
@@ -209,6 +246,7 @@ export async function testProvider(ai: AiSettings): Promise<{ ok: boolean; model
       maxTokens: 20,
       temperature: 0,
     });
+    recordUsage(provider.id, res);
     return { ok: true, model: res.model, reply: res.text, ms: Date.now() - start };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err), ms: Date.now() - start };

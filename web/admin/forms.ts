@@ -11,7 +11,7 @@ interface Base {
 }
 
 export type FieldSpec =
-  | (Base & { type: 'text' | 'email' | 'url' | 'password' | 'textarea' | 'color' | 'secret'; rows?: number; datalist?: () => string[] })
+  | (Base & { type: 'text' | 'email' | 'url' | 'password' | 'textarea' | 'color' | 'secret'; rows?: number; datalist?: () => string[]; /** Al terminar de editar (evento change). */ onCommit?: (value: string) => void })
   | (Base & { type: 'number'; min?: number; max?: number; step?: number })
   | (Base & { type: 'toggle' })
   | (Base & { type: 'select'; options: { value: string; label: string }[] | (() => { value: string; label: string }[]); onChange?: (value: string) => void })
@@ -80,7 +80,9 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
       return h('div', { class: `field ${spec.full ? 'full' : ''}` }, h('label', { class: 'toggle' }, el, h('span', null, spec.label)), spec.help ? h('div', { class: 'help' }, spec.help) : null);
     }
     case 'select': {
-      const options = typeof spec.options === 'function' ? spec.options() : spec.options;
+      const base = typeof spec.options === 'function' ? spec.options() : spec.options;
+      // Un valor guardado que no está en la lista se conserva como opción (no se pierde al guardar).
+      const options = value !== undefined && value !== '' && !base.some((o) => o.value === value) ? [...base, { value: String(value), label: String(value) }] : base;
       const el = h('select', { id }, ...options.map((o) => h('option', { value: o.value, selected: o.value === value }, o.label)));
       el.addEventListener('change', () => {
         set(el.value);
@@ -92,6 +94,7 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
       const saved = value === SECRET;
       const el = h('input', { id, type: 'password', autocomplete: 'off', placeholder: saved ? 'Guardada. Escribe una nueva para reemplazarla' : (spec.placeholder ?? ''), value: saved ? '' : String(value ?? '') });
       el.addEventListener('input', () => set(el.value === '' && saved ? SECRET : el.value));
+      el.addEventListener('change', () => spec.onCommit?.(el.value));
       return fieldWrap(spec, id, el, envNote ?? (saved ? h('div', { class: 'saved' }, icon('lock', 14), 'Valor guardado y cifrado.') : null));
     }
     case 'list': {
@@ -140,6 +143,7 @@ function renderField(data: Obj, spec: FieldSpec, envManaged: string[], onChange:
       const listId = spec.datalist ? `${id}-dl` : undefined;
       const el = h('input', { id, type: spec.type === 'password' ? 'password' : spec.type === 'color' ? 'color' : spec.type, placeholder: spec.placeholder ?? '', value: String(value ?? ''), list: listId });
       el.addEventListener('input', () => set(el.value));
+      el.addEventListener('change', () => spec.onCommit?.(el.value));
       const dl = spec.datalist ? h('datalist', { id: listId }, ...spec.datalist().map((v) => h('option', { value: v }))) : null;
       return fieldWrap(spec, id, h('div', null, el, dl), envNote);
     }

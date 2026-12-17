@@ -9,9 +9,9 @@ export interface HandoffResult {
   paused: boolean;
 }
 
-/** Elige un asesor activo según la estrategia configurada. */
-export function pickAdvisor(): { name: string; phone: string } | null {
-  const advisors = settings.get('business').advisors.filter((a) => a.active);
+/** Elige un asesor activo según la estrategia configurada (con WhatsApp si `withPhone`). */
+export function pickAdvisor(opts: { withPhone?: boolean } = {}): { name: string; phone: string } | null {
+  const advisors = settings.get('business').advisors.filter((a) => a.active && (!opts.withPhone || a.phone));
   if (advisors.length === 0) return null;
   const strategy = settings.get('bot').handoff.strategy;
   const idx = strategy === 'random' ? Math.floor(Math.random() * advisors.length) : rrIndex++ % advisors.length;
@@ -27,8 +27,10 @@ export function pickAdvisor(): { name: string; phone: string } | null {
 export function handoffToHuman(conv: Conversation, reason: string): HandoffResult {
   const bot = settings.get('bot');
   const business = settings.get('business');
-  const advisor = pickAdvisor();
-  events.log('handoff', { reason, advisor: advisor?.name ?? null, mode: bot.handoff.mode }, conv.id);
+  // En modo enlace solo sirven los asesores con número; si no hay ninguno, se atiende en el mismo chat.
+  const advisor = bot.handoff.mode === 'link' ? (pickAdvisor({ withPhone: true }) ?? pickAdvisor()) : pickAdvisor();
+  const fallback = bot.handoff.mode === 'link' && !advisor?.phone;
+  events.log('handoff', { reason, advisor: advisor?.name ?? null, mode: fallback ? 'inbox' : bot.handoff.mode, ...(fallback ? { aviso: 'Ningún asesor activo tiene WhatsApp: se atendió en el mismo chat' } : {}) }, conv.id);
 
   if (bot.handoff.mode === 'link' && advisor?.phone) {
     conversations.setStatus(conv.id, conv.status === 'closed' ? 'bot' : conv.status, { advisor: advisor.name, pausedUntil: conv.paused_until });

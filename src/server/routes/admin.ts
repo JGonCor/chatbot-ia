@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { PROVIDERS, testProvider } from '../../ai/index.js';
+import { PROVIDERS, TRANSCRIPTION_MODELS, availableModels, resolveTranscription, testProvider } from '../../ai/index.js';
 import { deliver, receive } from '../../bot/engine.js';
 import { buildSystemPrompt } from '../../bot/prompt.js';
 import { parseCatalogFile, productsToCsv } from '../../catalog/importer.js';
@@ -17,7 +17,7 @@ import { env } from '../../env.js';
 import { bus } from '../../events.js';
 import { knowledge } from '../../knowledge/repository.js';
 import { exportBackup, importBackup } from '../../settings/backup.js';
-import { settingsSchemas, type SettingsKey } from '../../settings/schema.js';
+import { AI_PROVIDERS, SECRET_PLACEHOLDER, settingsSchemas, type AiSettings, type SettingsKey } from '../../settings/schema.js';
 import { settings } from '../../settings/store.js';
 import { requireAdmin, users } from '../auth.js';
 
@@ -30,6 +30,42 @@ const id = (req: Request) => {
 };
 
 const notFound = (res: Response, what = 'Recurso') => res.status(404).json({ error: `${what} no encontrado.` });
+
+/** Un secreto escrito en el formulario (no vacío ni el marcador de "guardado"). */
+const typedSecret = (v: unknown): string | undefined => (typeof v === 'string' && v && v !== SECRET_PLACEHOLDER ? v : undefined);
+
+/**
+ * Configuración de IA efectiva con los cambios del formulario aún sin guardar encima.
+ * Las claves que no se escribieron se toman de las guardadas.
+ */
+function draftAi(body: unknown): AiSettings {
+  const current = settings.get('ai');
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const merged: Record<string, unknown> = structuredClone(current);
+  for (const k of ['provider', 'model', 'baseUrl', 'classifierModel', 'temperature', 'maxTokens', 'vision'] as const) if (k in b) merged[k] = b[k];
+  const bt = (b.transcription && typeof b.transcription === 'object' ? b.transcription : {}) as Record<string, unknown>;
+  merged.transcription = { ...current.transcription, ...bt, apiKey: typedSecret(bt.apiKey) ?? current.transcription.apiKey };
+  const keys: Record<string, string> = { ...current.apiKeys };
+  const bk = (b.apiKeys && typeof b.apiKeys === 'object' ? b.apiKeys : {}) as Record<string, unknown>;
+  for (const p of AI_PROVIDERS) keys[p] = typedSecret(bk[p]) ?? keys[p] ?? '';
+  const provider = (AI_PROVIDERS as readonly string[]).includes(String(merged.provider)) ? String(merged.provider) : current.provider;
+  const typed = typedSecret(b.apiKey);
+  if (typed) keys[provider] = typed;
+  merged.apiKeys = keys;
+  const parsed = settingsSchemas.ai.parse(merged);
+  return { ...parsed, apiKey: parsed.apiKeys[parsed.provider] };
+}
+
+/**
+ * La IA cuenta como lista cuando tiene clave (si la necesita) y ya respondió con éxito
+ * (una prueba de conexión o un mensaje real) después del último cambio de configuración.
+ */
+function aiWorks(ai: AiSettings): boolean {
+  if (PROVIDERS[ai.provider].needsKey && !ai.apiKey) return false;
+  const changed = get<{ updated_at: string }>("SELECT updated_at FROM settings WHERE key = 'ai'")?.updated_at;
+  const since = (changed ?? '0000-00-00').slice(0, 10);
+  return !!get('SELECT 1 FROM ai_usage WHERE provider = ? AND day >= ? AND requests > 0 LIMIT 1', ai.provider, since);
+}
 
 export function adminRouter(): Router {
   const r = Router();
@@ -66,7 +102,7 @@ export function adminRouter(): Router {
       channels: status,
       checklist: [
         { id: 'business', label: 'Datos del negocio', done: business.name !== 'Mi Negocio' && !!business.description },
-        { id: 'ai', label: 'Proveedor de IA y API key', done: !!ai.apiKey || !PROVIDERS[ai.provider].needsKey },
+        { id: 'ai', label: 'Proveedor de IA conectado', done: aiWorks(ai), hint: aiWorks(ai) ? undefined : 'Pulsa "Probar conexión" en Inteligencia artificial.' },
         { id: 'catalog', label: 'Catálogo de productos', done: catalog.count() > 0 },
         { id: 'channel', label: 'Canal conectado (WhatsApp o widget)', done: ['connected', 'ready'].includes(status.whatsapp.state) || settings.get('channels').widget.enabled },
         { id: 'publicUrl', label: 'URL pública (PUBLIC_URL)', done: !!env.PUBLIC_URL },
@@ -106,14 +142,27 @@ export function adminRouter(): Router {
     res.json(settings.forAdmin(key));
   });
 
-  r.get('/ai/providers', (_req, res) => res.json(Object.values(PROVIDERS)));
+  r.get('/ai/providers', (_req, res) =>
+    res.json(Object.values(PROVIDERS).map((p) => ({ ...p, transcriptionModel: p.id in TRANSCRIPTION_MODELS ? TRANSCRIPTION_MODELS[p.id as keyof typeof TRANSCRIPTION_MODELS].defaultModel : null }))),
+  );
 
   r.post('/ai/test', requireAdmin, async (req, res) => {
     // Prueba con lo que hay en el formulario; si la key viene oculta se usa la guardada.
-    const current = settings.get('ai');
+    res.json(await testProvider(draftAi(req.body)));
+  });
+
+  /**
+   * Modelos disponibles en la cuenta del proveedor (o sugerencias si la API no responde).
+   * Los administradores pueden consultar con valores del formulario sin guardar; el resto,
+   * solo con la configuración guardada (para no enviar la clave a otra URL).
+   */
+  r.post('/ai/models', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const merged = settingsSchemas.ai.parse({ ...current, ...body, apiKey: body.apiKey && body.apiKey !== '__secreto_guardado__' ? body.apiKey : current.apiKey });
-    res.json(await testProvider(merged));
+    const purpose = body.purpose === 'transcription' ? 'transcription' : 'chat';
+    const ai = req.user?.role === 'admin' ? draftAi(body.draft) : settings.get('ai');
+    const list = await availableModels(ai, purpose, { refresh: body.refresh === true });
+    const transcription = resolveTranscription(ai);
+    res.json({ ...list, provider: purpose === 'transcription' ? (transcription?.provider ?? null) : ai.provider });
   });
 
   r.get('/prompt-preview', (req, res) => {
@@ -183,7 +232,16 @@ export function adminRouter(): Router {
   // ------------------------------------------------------------------ Conversaciones
   r.get('/conversations', (req, res) => {
     const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
-    res.json(conversations.list({ status: str(req.query.status), channel: str(req.query.channel), q: str(req.query.q), limit: 100 }));
+    // "Asignadas a mí": asesores ligados al usuario por correo, o con su mismo nombre.
+    const me = req.user!;
+    const advisors =
+      req.query.mine === '1'
+        ? settings
+            .get('business')
+            .advisors.filter((a) => (a.userEmail && a.userEmail === me.email.toLowerCase()) || a.name.trim().toLowerCase() === me.name.trim().toLowerCase())
+            .map((a) => a.name)
+        : undefined;
+    res.json(conversations.list({ status: str(req.query.status), channel: str(req.query.channel), q: str(req.query.q), advisors, limit: 100 }));
   });
 
   r.get('/conversations/:id', (req, res) => {

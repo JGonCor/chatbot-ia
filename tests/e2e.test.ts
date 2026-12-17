@@ -79,6 +79,34 @@ describe('panel de administración', () => {
     expect(again.status).toBe(200);
     expect(settings.get('ai').apiKey).toBe('sk-secreta-123');
   });
+
+  it('cada proveedor tiene su clave: al cambiar no se usa la del anterior', async () => {
+    const current = (await call('/api/admin/settings/ai')).json.value;
+    await call('/api/admin/settings/ai', { method: 'PUT', body: { ...current, provider: 'anthropic', model: '' } });
+    expect(settings.get('ai').apiKey).toBe('');
+    const back = (await call('/api/admin/settings/ai')).json.value;
+    expect(back.apiKeys.openai_compatible).toBe('__secreto_guardado__');
+    await call('/api/admin/settings/ai', { method: 'PUT', body: { ...back, provider: 'openai_compatible', baseUrl: llm.url, model: 'mock-model' } });
+    expect(settings.get('ai').apiKey).toBe('sk-secreta-123');
+  });
+
+  it('lista los modelos de la API conectada', async () => {
+    const res = await call('/api/admin/ai/models', { body: { purpose: 'chat', refresh: true } });
+    expect(res.status).toBe(200);
+    expect(res.json.source).toBe('api');
+    expect(res.json.models.map((m: any) => m.id)).toEqual(['mock-model', 'mock-model-mini']);
+    const t = await call('/api/admin/ai/models', { body: { purpose: 'transcription', draft: { transcription: { provider: 'none' } } } });
+    expect(t.json.models).toHaveLength(0);
+  });
+
+  it('la IA cuenta como conectada solo después de una prueba correcta', async () => {
+    const before = await call('/api/admin/overview');
+    expect(before.json.checklist.find((c: any) => c.id === 'ai').done).toBe(false);
+    const test = await call('/api/admin/ai/test', { body: {} });
+    expect(test.json.ok).toBe(true);
+    const after = await call('/api/admin/overview');
+    expect(after.json.checklist.find((c: any) => c.id === 'ai').done).toBe(true);
+  });
 });
 
 describe('conversación con el bot (consola de pruebas)', () => {
@@ -119,6 +147,18 @@ describe('conversación con el bot (consola de pruebas)', () => {
     const after = await say('¿Siguen ahí?');
     expect(after.messages).toHaveLength(0);
     expect(after.trace[0].step).toContain('pausa');
+  });
+
+  it('modo enlace sin asesores con WhatsApp: atiende en el mismo chat y lo deja en el registro', async () => {
+    const bot = (await call('/api/admin/settings/bot')).json.value;
+    await call('/api/admin/settings/bot', { method: 'PUT', body: { ...bot, handoff: { ...bot.handoff, mode: 'link' } } });
+    await call('/api/admin/playground/reset', { body: {} });
+    const r = await say('Quiero hablar con un asesor');
+    expect(r.messages.map((m: any) => m.text)).toContain(settings.get('bot').handoff.noAdvisorsMessage);
+    const logs = await call('/api/admin/logs?type=handoff');
+    expect(JSON.stringify(logs.json[0])).toContain('Ningún asesor activo tiene WhatsApp');
+    await call('/api/admin/settings/bot', { method: 'PUT', body: bot });
+    await call('/api/admin/playground/reset', { body: {} });
   });
 });
 

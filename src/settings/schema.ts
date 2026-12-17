@@ -22,6 +22,12 @@ export const advisorSchema = z.object({
     .default('')
     .transform((v) => v.replace(/\D/g, '')),
   active: z.boolean().default(true),
+  /** Correo del usuario del panel que atiende como este asesor (opcional). */
+  userEmail: z
+    .string()
+    .trim()
+    .default('')
+    .transform((v) => v.toLowerCase()),
   notes: str(),
 });
 
@@ -123,9 +129,22 @@ export const AI_PROVIDERS = [
 ] as const;
 export type AiProviderId = (typeof AI_PROVIDERS)[number];
 
+/** Proveedores que funcionan sin API key (servidores propios). */
+export const KEYLESS_PROVIDERS: readonly AiProviderId[] = ['ollama', 'openai_compatible'];
+
+/** Servicios que transcriben notas de voz. */
+export const TRANSCRIPTION_PROVIDERS = ['openai', 'groq', 'gemini'] as const;
+export type TranscriptionProviderId = (typeof TRANSCRIPTION_PROVIDERS)[number];
+
 export const aiSchema = z.object({
   provider: z.enum(AI_PROVIDERS).default('openai'),
+  /**
+   * Clave efectiva del proveedor elegido. Se calcula al leer desde `apiKeys` y se acepta
+   * al guardar por compatibilidad (se guarda en `apiKeys[provider]`).
+   */
   apiKey: str(),
+  /** Una clave por proveedor: cambiar de proveedor no mezcla claves ajenas. */
+  apiKeys: z.object(Object.fromEntries(AI_PROVIDERS.map((p) => [p, str()])) as Record<AiProviderId, ReturnType<typeof str>>).prefault({}),
   model: str(),
   /** Solo para ollama / openai_compatible o para usar un proxy. */
   baseUrl: str(),
@@ -211,7 +230,7 @@ export const SECRET_PATHS: Record<SettingsKey, string[]> = {
   business: [],
   bot: [],
   guardrails: [],
-  ai: ['apiKey', 'transcription.apiKey'],
+  ai: ['apiKey', 'transcription.apiKey', ...AI_PROVIDERS.map((p) => `apiKeys.${p}`)],
   channels: ['whatsapp.cloud.accessToken', 'whatsapp.cloud.appSecret'],
 };
 

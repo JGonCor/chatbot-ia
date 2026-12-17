@@ -70,13 +70,16 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
 
   const loadList = async () => {
     const qs = new URLSearchParams();
-    if (filter) qs.set('status', filter);
+    if (filter === 'mine') qs.set('mine', '1');
+    else if (filter) qs.set('status', filter);
     if (query) qs.set('q', query);
     const { items } = await api<{ items: Conv[] }>(`/api/admin/conversations?${qs}`);
     clear(listBox);
     if (items.length === 0) {
       listBox.appendChild(
-        query || filter
+        filter === 'mine' && !query
+          ? emptyState('user', 'Nada asignado a ti', 'Se muestran las conversaciones derivadas a un asesor ligado a tu usuario (Negocio, Asesores humanos) o con tu mismo nombre.')
+          : query || filter
           ? emptyState('search', 'Sin resultados', 'Prueba con otro filtro o búsqueda.')
           : emptyState('inbox', 'Aún no hay conversaciones', 'Cuando un cliente escriba por WhatsApp o por el chat web aparecerá aquí.'),
       );
@@ -213,6 +216,7 @@ export async function inboxPage(params: URLSearchParams): Promise<HTMLElement> {
       ['', 'Todas las conversaciones'],
       ['bot', 'Atendidas por el bot'],
       ['human', 'Atendidas por un asesor'],
+      ['mine', 'Asignadas a mí'],
       ['closed', 'Cerradas'],
     ].map(([v, l]) => h('option', { value: v, selected: v === filter }, l)),
   );

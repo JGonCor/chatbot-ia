@@ -5,7 +5,7 @@ interface Overview {
   daily: { day: string; n: number }[];
   usage: { day: string; requests: number; input_tokens: number; output_tokens: number }[];
   channels: { whatsapp: { state: string; mode: string; detail?: string; account?: string | null } };
-  checklist: { id: string; label: string; done: boolean }[];
+  checklist: { id: string; label: string; done: boolean; hint?: string }[];
 }
 
 const CHECK_LINKS: Record<string, string> = {
@@ -91,7 +91,7 @@ export async function overviewPage(): Promise<HTMLElement> {
             ...data.checklist.map((c) =>
               c.done
                 ? h('li', { class: 'is-done' }, h('div', null, h('span', { class: 'done' }, icon('circle-check', 18)), c.label))
-                : h('li', null, h('a', { href: CHECK_LINKS[c.id] ?? '#' }, h('span', { class: 'todo' }, icon('circle-dashed', 18)), c.label, icon('chevron-right', 16))),
+                : h('li', null, h('a', { href: CHECK_LINKS[c.id] ?? '#' }, h('span', { class: 'todo' }, icon('circle-dashed', 18)), c.hint ? h('span', null, c.label, h('span', { class: 'muted small', style: { display: 'block' } }, c.hint)) : c.label, icon('chevron-right', 16))),
             ),
           ),
           h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(data.checklist.length), 'aria-valuenow': String(doneCount) }, h('span', { style: { width: `${(doneCount / Math.max(1, data.checklist.length)) * 100}%` } })),

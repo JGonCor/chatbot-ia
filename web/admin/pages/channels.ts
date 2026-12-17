@@ -23,6 +23,9 @@ export async function channelsPage(): Promise<HTMLElement> {
   const res = await api<{ value: Obj; envManaged: string[] }>('/api/admin/settings/channels');
   const data = res.value as { whatsapp: Obj & { mode: string }; widget: Obj };
   let status = await api<ChannelStatus>('/api/admin/channels/status');
+  // Cada botón guarda solo su parte: lo último guardado de la otra se envía tal cual.
+  let savedWhatsapp = structuredClone(data.whatsapp);
+  let savedWidget = structuredClone(data.widget);
   const origin = location.origin;
 
   // ------------------------------------------------ Estado en vivo
@@ -141,8 +144,9 @@ export async function channelsPage(): Promise<HTMLElement> {
   const save = button('Guardar y aplicar', { kind: 'primary', icon: 'check', disabled: !isAdmin() });
   save.addEventListener('click', () =>
     void withBusy(save, async () => {
-      const updated = await api<{ value: Obj }>('/api/admin/settings/channels', { method: 'PUT', body: data });
-      Object.assign(data, updated.value);
+      const updated = await api<{ value: typeof data }>('/api/admin/settings/channels', { method: 'PUT', body: { whatsapp: data.whatsapp, widget: savedWidget } });
+      data.whatsapp = updated.value.whatsapp;
+      savedWhatsapp = structuredClone(updated.value.whatsapp);
       renderCloud();
       toast('Canales actualizados');
       setTimeout(() => void api<ChannelStatus>('/api/admin/channels/status').then((s) => ((status = s), renderStatus())), 1500);
@@ -166,7 +170,8 @@ export async function channelsPage(): Promise<HTMLElement> {
   const saveWidget = button('Guardar widget', { kind: 'primary', icon: 'check', disabled: !isAdmin() });
   saveWidget.addEventListener('click', () =>
     void withBusy(saveWidget, async () => {
-      await api('/api/admin/settings/channels', { method: 'PUT', body: data });
+      await api('/api/admin/settings/channels', { method: 'PUT', body: { whatsapp: savedWhatsapp, widget: data.widget } });
+      savedWidget = structuredClone(data.widget);
       toast('Widget actualizado');
     }),
   );

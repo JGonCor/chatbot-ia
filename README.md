@@ -76,7 +76,7 @@ Comando de compilación `npm ci && npm run build`, comando de inicio `npm start`
 | `PUBLIC_URL` | URL pública https. Necesaria para el webhook de WhatsApp y para enviar imágenes. |
 | `APP_SECRET` | Cifra las API keys guardadas. Genera uno largo y **no lo cambies** después (si no lo defines se crea `data/.secret`). |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Primer administrador del panel. |
-| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Modelo de IA (también configurable desde el panel). |
+| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Modelo de IA (también configurable desde el panel). `AI_API_KEY` es la clave de `AI_PROVIDER`; si en el panel eliges otro proveedor o guardas una clave, manda el panel. |
 | `SEED_DIR` | Plantilla que se carga en el primer arranque (`config/seed` o `examples/agencia-marketing`). |
 | `TRUST_PROXY` | Cantidad de proxies delante del bot: `1` con solo Nginx o Caddy, `2` si además pasa por el proxy de Cloudflare. Así los límites por IP cuentan por visitante. |
 
@@ -110,7 +110,7 @@ Todas las opciones están comentadas en [`.env.example`](.env.example).
 | Ollama | `llama3.1`, `qwen2.5` | Modelos locales, sin API key (`AI_BASE_URL=http://host:11434/v1`). |
 | Compatible con OpenAI | — | Cualquier servidor con `/v1/chat/completions` y herramientas. |
 
-Los modelos de la tabla son sugerencias: en el panel puedes escribir el nombre de cualquier modelo que ofrezca el proveedor. El modelo debe soportar **herramientas (function calling)**.
+En el panel, el selector de modelo consulta la lista real de tu cuenta con la API key guardada (se actualiza cada hora o con el botón de actualizar). Si la consulta falla, muestra estas sugerencias y siempre puedes escribir otro nombre. Cada proveedor guarda su propia clave, así que puedes cambiar de uno a otro sin volver a pegarlas. El modelo debe soportar **herramientas (function calling)**: en OpenRouter los que no las admiten aparecen marcados.
 
 ## WhatsApp: los tres modos
 
