@@ -69,6 +69,8 @@ export function modelPicker(o: ModelPickerOptions): ModelPicker {
   const refresh = button(null, { icon: 'refresh', size: 'sm', title: 'Actualizar lista de modelos', disabled: o.disabled });
   let models: ModelOption[] = [];
   let showFilter = false;
+  // Solo cuenta la respuesta de la última consulta (si cambias la clave o la URL a mitad de una).
+  let seq = 0;
 
   const describe = (m: ModelOption | undefined) => {
     clear(note);
@@ -101,10 +103,12 @@ export function modelPicker(o: ModelPickerOptions): ModelPicker {
   };
 
   const load = (force = false) => {
+    const mine = ++seq;
     clear(status);
     status.append(icon('loader-2', 14), ' Consultando modelos disponibles…');
     fetchModels(o.purpose, o.draft(), force)
       .then((r) => {
+        if (mine !== seq) return;
         models = r.models;
         showFilter = models.length > 30;
         clear(status);
@@ -113,6 +117,7 @@ export function modelPicker(o: ModelPickerOptions): ModelPicker {
         fill();
       })
       .catch(() => {
+        if (mine !== seq) return;
         clear(status);
         status.append(icon('alert-triangle', 14), ' No se pudo consultar la lista de modelos.');
         fill();

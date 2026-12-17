@@ -38,6 +38,7 @@ export interface ModelQuery {
 type Fetcher = typeof fetchJson;
 
 const TTL_MS = 60 * 60_000;
+const TOTAL_TIMEOUT_MS = 25_000;
 const cache = new Map<string, { at: number; value: ModelList }>();
 
 /** Borra la caché (para pruebas o al pulsar "Actualizar lista"). */
@@ -182,7 +183,14 @@ export async function listModels(q: ModelQuery, opts: { refresh?: boolean; fetch
   const hit = cache.get(cacheKey);
   if (!opts.refresh && hit && Date.now() - hit.at < TTL_MS) return hit.value;
   try {
-    const models = await fetchFor(q.provider)(q, opts.fetcher ?? fetchJson);
+    // Tope total: el panel nunca se queda esperando aunque la red no responda.
+    let timer: NodeJS.Timeout | undefined;
+    const models = await Promise.race([
+      fetchFor(q.provider)(q, opts.fetcher ?? fetchJson),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), TOTAL_TIMEOUT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
     if (models.length === 0) return fallbackList(q, 'La API no devolvió modelos para este uso.');
     const value: ModelList = { source: 'api', models, fetchedAt: new Date().toISOString() };
     cache.set(cacheKey, { at: Date.now(), value });
