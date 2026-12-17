@@ -7,6 +7,7 @@ Asistente con IA para negocios, listo para usar con cualquier cliente: solo hay 
 - **Panel de administración** con usuarios: conversaciones en tiempo real (el equipo puede responder y tomar el control), catálogo con importación desde Excel/CSV e imágenes, base de conocimiento, clientes potenciales, consola de pruebas, registro de eventos y respaldos.
 - **Guardarraíles** para que el bot no responda temas ajenos al negocio: modo estricto, filtro previo con IA, protección contra manipulación (*prompt injection*), palabras bloqueadas, enlaces solo a dominios autorizados y límites de mensajes por contacto.
 - **Notas de voz, imágenes y archivos:** transcribe audios, entiende fotos y lee PDF, Word (.docx), Excel (.xlsx) y texto que envía el cliente, por WhatsApp, el chat web y la consola de pruebas. El contenido de los archivos pasa por los mismos filtros que los mensajes.
+- **Respuesta con voz (opcional):** si el cliente envía una nota de voz, el bot puede responder con otra nota de voz usando OpenAI, Gemini o ElevenLabs. Si el negocio no tiene un servicio de voz, responde en texto. Se activa en *Comportamiento* y el servicio se elige en *Inteligencia artificial*. Con Gemini el audio se convierte con ffmpeg (incluido en la imagen de Docker).
 - **Sin inventar:** el bot busca en el catálogo y la base de conocimiento antes de responder, y puede enviar la foto del producto.
 
 ---

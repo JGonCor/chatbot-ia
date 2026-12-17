@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { ZodError } from 'zod';
+import { voiceDir } from '../ai/voice.js';
 import { productImagesDir } from '../catalog/images.js';
 import { env } from '../env.js';
 import { childLogger } from '../logger.js';
@@ -67,6 +68,8 @@ export function createApp(): express.Express {
 
   // Imágenes de productos (públicas, se envían a clientes).
   app.use('/media/products', express.static(productImagesDir, { maxAge: '7d', fallthrough: false }));
+  // Notas de voz del bot (nombres aleatorios): se escuchan en el chat web.
+  app.use('/media/voice', express.static(voiceDir, { maxAge: '7d', fallthrough: false }));
 
   // Panel de administración.
   app.use('/api/auth', loadUser, authRouter());

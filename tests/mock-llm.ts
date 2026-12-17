@@ -18,12 +18,15 @@ export interface MockLlm {
   requests: { messages: Msg[]; tools?: unknown[] }[];
   /** Audios recibidos por /audio/transcriptions (tamaño en bytes). */
   transcriptions: number[];
+  /** Peticiones de voz recibidas por /audio/speech. */
+  speech: { model: string; voice: string; input: string; response_format?: string }[];
   close: () => Promise<void>;
 }
 
 export async function startMockLlm(): Promise<MockLlm> {
   const requests: MockLlm['requests'] = [];
   const transcriptions: number[] = [];
+  const speech: MockLlm['speech'] = [];
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -32,6 +35,18 @@ export async function startMockLlm(): Promise<MockLlm> {
         transcriptions.push(body.length);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ text: 'Hola, ¿tienen neveras disponibles?' }));
+        return;
+      }
+      if (req.method === 'POST' && req.url?.endsWith('/audio/speech')) {
+        const data = JSON.parse(body) as MockLlm['speech'][number];
+        speech.push(data);
+        if (data.model === 'falla-tts') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'modelo de voz inválido' } }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'audio/ogg' });
+        res.end(Buffer.concat([Buffer.from('OggS'), Buffer.alloc(64, 1)]));
         return;
       }
       if (req.method === 'GET' && req.url?.endsWith('/models')) {
@@ -70,5 +85,5 @@ export async function startMockLlm(): Promise<MockLlm> {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}/v1`, requests, transcriptions, close: () => new Promise((r) => server.close(() => r())) };
+  return { url: `http://127.0.0.1:${port}/v1`, requests, transcriptions, speech, close: () => new Promise((r) => server.close(() => r())) };
 }

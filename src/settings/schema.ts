@@ -87,6 +87,8 @@ export const botSchema = z.object({
   imagesEnabled: z.boolean().default(true),
   /** Leer archivos que envía el cliente (PDF, Word, Excel y texto). */
   documentsEnabled: z.boolean().default(true),
+  /** Responder con nota de voz cuando el cliente envía una nota de voz (si hay servicio de voz). */
+  voiceReplies: z.boolean().default(false),
   errorMessage: str('Tuve un problema técnico. ¿Puedes intentarlo de nuevo en un momento?'),
 });
 
@@ -163,6 +165,16 @@ export const aiSchema = z.object({
       model: str(),
     })
     .prefault({}),
+  /** Servicio para responder con voz. auto: usa el proveedor principal si es OpenAI o Gemini. */
+  voice: z
+    .object({
+      provider: z.enum(['auto', 'openai', 'gemini', 'elevenlabs', 'none']).default('auto'),
+      /** Solo para ElevenLabs (OpenAI y Gemini usan la clave guardada de ese proveedor). */
+      apiKey: str(),
+      model: str(),
+      voice: str(),
+    })
+    .prefault({}),
 });
 
 // ---------------------------------------------------------------------------
@@ -232,7 +244,7 @@ export const SECRET_PATHS: Record<SettingsKey, string[]> = {
   business: [],
   bot: [],
   guardrails: [],
-  ai: ['apiKey', 'transcription.apiKey', ...AI_PROVIDERS.map((p) => `apiKeys.${p}`)],
+  ai: ['apiKey', 'transcription.apiKey', 'voice.apiKey', ...AI_PROVIDERS.map((p) => `apiKeys.${p}`)],
   channels: ['whatsapp.cloud.accessToken', 'whatsapp.cloud.appSecret'],
 };
 

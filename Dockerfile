@@ -16,6 +16,14 @@ FROM node:24-slim
 WORKDIR /app
 
 # WhatsApp por dispositivo vinculado usa Baileys (sin navegador): no hace falta Chromium.
+# ffmpeg convierte en nota de voz el audio de Gemini (respuestas con voz).
+# Sin él (--build-arg WITH_FFMPEG=false) la voz funciona con OpenAI y ElevenLabs.
+ARG WITH_FFMPEG=true
+RUN if [ "$WITH_FFMPEG" = "true" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/app/data

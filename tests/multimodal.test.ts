@@ -118,3 +118,52 @@ describe('archivos en el chat web', () => {
     settings.set('bot', { ...settings.get('bot'), imagesEnabled: true });
   });
 });
+
+describe('respuesta con voz', () => {
+  const voiceNote = () => upload('/api/admin/playground/upload', { data: Buffer.from('OggS-audio-falso'), type: 'audio/ogg', name: 'nota.ogg' });
+
+  it('sigue en texto si la opción está apagada', async () => {
+    const before = llm.speech.length;
+    const r = await voiceNote();
+    expect(r.json.messages.some((m: any) => m.type === 'audio')).toBe(false);
+    expect(llm.speech.length).toBe(before);
+  });
+
+  it('responde con nota de voz solo cuando el cliente envía una nota de voz', async () => {
+    settings.set('bot', { ...settings.get('bot'), voiceReplies: true });
+    const r = await voiceNote();
+    const audio = r.json.messages.find((m: any) => m.type === 'audio');
+    expect(audio.media_url.startsWith('/media/voice/')).toBe(true);
+    expect(audio.text.length).toBeGreaterThan(0);
+    const last = llm.speech[llm.speech.length - 1]!;
+    expect(last.response_format).toBe('opus');
+    expect(last.input).not.toContain('https://');
+    const file = await fetch(base + audio.media_url);
+    expect(file.status).toBe(200);
+    expect(Buffer.from(await file.arrayBuffer()).subarray(0, 4).toString()).toBe('OggS');
+
+    const before = llm.speech.length;
+    const text = await fetch(`${base}/api/admin/playground`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Requested-With': 'chatbot-admin' }, body: JSON.stringify({ text: '¿Tienen freidoras?' }) });
+    const json = (await text.json()) as any;
+    expect(json.messages.some((m: any) => m.type === 'audio')).toBe(false);
+    expect(llm.speech.length).toBe(before);
+  });
+
+  it('si la voz falla, responde en texto', async () => {
+    settings.set('ai', { ...settings.get('ai'), voice: { provider: 'openai', apiKey: '', model: 'falla-tts', voice: '' } });
+    const r = await voiceNote();
+    expect(r.json.messages.some((m: any) => m.type === 'audio')).toBe(false);
+    expect(r.json.messages[0].text.length).toBeGreaterThan(0);
+    expect(r.json.trace.some((t: any) => t.step.startsWith('voz falló'))).toBe(true);
+  });
+
+  it('sin servicio de voz (por ejemplo ElevenLabs sin clave) responde en texto', async () => {
+    settings.set('ai', { ...settings.get('ai'), voice: { provider: 'elevenlabs', apiKey: '', model: '', voice: '' } });
+    const before = llm.speech.length;
+    const r = await voiceNote();
+    expect(r.json.messages.some((m: any) => m.type === 'audio')).toBe(false);
+    expect(llm.speech.length).toBe(before);
+    settings.set('ai', { ...settings.get('ai'), voice: { provider: 'auto', apiKey: '', model: '', voice: '' } });
+    settings.set('bot', { ...settings.get('bot'), voiceReplies: false });
+  });
+});

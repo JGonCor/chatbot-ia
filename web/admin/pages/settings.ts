@@ -210,6 +210,7 @@ export async function botPage(): Promise<HTMLElement> {
       { type: 'toggle', key: 'audioEnabled', label: 'Entender notas de voz (transcripción)' },
       { type: 'toggle', key: 'imagesEnabled', label: 'Entender imágenes que envía el cliente' },
       { type: 'toggle', key: 'documentsEnabled', label: 'Leer archivos que envía el cliente (PDF, Word, Excel y texto)' },
+      { type: 'toggle', key: 'voiceReplies', label: 'Responder con nota de voz cuando el cliente envía una nota de voz', help: 'Necesita un servicio de voz en Inteligencia artificial. Si no hay, responde en texto.' },
       { type: 'number', key: 'maxReplyChars', label: 'Largo máximo de respuesta (caracteres)', min: 100, max: 4000 },
       { type: 'number', key: 'historyMessages', label: 'Mensajes de contexto que recuerda', min: 2, max: 60 },
       { type: 'number', key: 'debounceMs', label: 'Espera para agrupar mensajes seguidos (ms)', min: 0, max: 15000, step: 500, help: 'Si el cliente escribe varios mensajes seguidos, el bot espera y responde una sola vez.' },
@@ -423,6 +424,48 @@ export async function aiPage(): Promise<HTMLElement> {
           disabled: !ctx.isAdmin,
         });
         fields.push({ type: 'custom', render: () => transcriptionModel.el });
+      }
+
+      // Respuesta con voz (solo cuando el cliente envía una nota de voz).
+      const v = (data.voice ?? {}) as Record<string, string>;
+      const voiceAuto = data.provider === 'openai' || data.provider === 'gemini' ? String(data.provider) : null;
+      const voiceService = v.provider === 'auto' || !v.provider ? voiceAuto : v.provider === 'none' ? null : v.provider;
+      const VOICE: Record<string, { label: string; model: string; voice: string; voiceHelp: string }> = {
+        openai: { label: 'OpenAI', model: 'gpt-4o-mini-tts', voice: 'coral', voiceHelp: 'Voces: alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse, marin, cedar.' },
+        gemini: { label: 'Google Gemini', model: 'gemini-3.8-flash-tts', voice: 'Kore', voiceHelp: 'Nombre de la voz de Gemini, por ejemplo Kore o Puck.' },
+        elevenlabs: { label: 'ElevenLabs', model: 'eleven_flash_v2_5', voice: 'JBFqnCBsd6RMkjVDRZzb', voiceHelp: 'ID de la voz: cópialo de la biblioteca de voces de ElevenLabs.' },
+      };
+      fields.push(
+        { type: 'heading', label: 'Respuesta con voz' },
+        {
+          type: 'select',
+          key: 'voice.provider',
+          label: 'Servicio de voz',
+          help: 'Se usa solo si en Comportamiento está activo «Responder con nota de voz».',
+          options: [
+            { value: 'auto', label: voiceAuto ? `Automático (usa ${info.label})` : `Automático: ${info.label} no genera voz (responde en texto)` },
+            { value: 'openai', label: `OpenAI${hasKey('openai') ? '' : ' (falta su API key)'}` },
+            { value: 'gemini', label: `Google Gemini${hasKey('gemini') ? '' : ' (falta su API key)'}` },
+            { value: 'elevenlabs', label: 'ElevenLabs' },
+            { value: 'none', label: 'Desactivado (siempre en texto)' },
+          ],
+          onChange: () => ctx.rerender(),
+        },
+      );
+      if (voiceService && VOICE[voiceService]) {
+        const vi = VOICE[voiceService]!;
+        if (voiceService === 'elevenlabs') {
+          fields.push({ type: 'secret', key: 'voice.apiKey', label: 'API key de ElevenLabs', help: 'Obtén tu clave en https://elevenlabs.io/app/settings/api-keys', full: true });
+        } else if (voiceService !== data.provider) {
+          fields.push({ type: 'secret', key: `apiKeys.${voiceService}`, label: `API key de ${vi.label}`, help: 'Se usa para generar la voz.', full: true });
+        }
+        fields.push(
+          { type: 'text', key: 'voice.model', label: 'Modelo de voz', placeholder: vi.model, help: `Vacío = ${vi.model}.` },
+          { type: 'text', key: 'voice.voice', label: 'Voz', placeholder: vi.voice, help: vi.voiceHelp },
+        );
+        if (voiceService === 'gemini') {
+          fields.push({ type: 'custom', full: true, render: () => alertBox('info', 'Gemini entrega el audio en WAV: el servidor lo convierte en nota de voz con ffmpeg (ya viene en la imagen de Docker).') });
+        }
       }
       return fields;
     },

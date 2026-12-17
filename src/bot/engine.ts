@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getProvider, getTranscriber } from '../ai/index.js';
+import { VOICE_MAX_CHARS, linksOf, resolveVoice, synthesizeVoiceNote } from '../ai/voice.js';
 import { AiConfigError, type ImagePart } from '../ai/types.js';
 import { catalog } from '../catalog/repository.js';
 import { chatMediaDir } from '../catalog/images.js';
@@ -206,6 +207,8 @@ async function processBatch(convId: number, items: { message: Message; media: In
   /** Lo que no se pudo entender, para responder con un mensaje claro. */
   const unread = { audio: false, image: false, video: false, document: false, other: false };
   let documents = 0;
+  /** El cliente habló por nota de voz: se puede responder con voz. */
+  let heardVoice = false;
   for (const { message, media } of items) {
     if (message.type === 'audio' && media) {
       const transcriber = bot.audioEnabled ? getTranscriber() : null;
@@ -216,6 +219,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
             run('UPDATE messages SET text = ? WHERE id = ?', `[Nota de voz] ${transcript}`, message.id);
             texts.push(transcript);
             trace.push({ step: 'audio transcrito', detail: transcript });
+            heardVoice = true;
             continue;
           }
         } catch (err) {
@@ -358,7 +362,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
     reply = limitLength(sanitized.text, bot.maxReplyChars);
 
     const out: OutgoingItem[] = [];
-    if (reply) out.push({ type: 'text', text: reply });
+    if (reply) out.push(...(heardVoice && bot.voiceReplies ? await voiceReply(reply, business.language, trace, conv.id) : [{ type: 'text' as const, text: reply }]));
     out.push(...ctx.outbox);
     if (out.length === 0) out.push({ type: 'text', text: bot.errorMessage });
     return { messages: await deliver(conv, out), trace };
@@ -369,6 +373,37 @@ async function processBatch(convId: number, items: { message: Message; media: In
     trace.push({ step: 'error', detail: msg });
     const text = err instanceof AiConfigError && conv.channel === 'test' ? `[Configuración] ${msg}` : bot.errorMessage;
     return { messages: await deliver(conv, [{ type: 'text', text }]), trace };
+  }
+}
+
+const LANGUAGES: Record<string, string> = { es: 'español', en: 'inglés', pt: 'portugués', fr: 'francés', it: 'italiano' };
+
+/**
+ * Convierte la respuesta (ya filtrada) en nota de voz. Si no hay servicio de voz, el texto
+ * es muy largo o la voz falla, se responde en texto. Los enlaces se envían escritos.
+ */
+async function voiceReply(reply: string, language: string, trace: TraceEntry[], convId: number): Promise<OutgoingItem[]> {
+  const text: OutgoingItem[] = [{ type: 'text', text: reply }];
+  const cfg = resolveVoice(settings.get('ai'));
+  if (!cfg) {
+    trace.push({ step: 'respuesta en texto: no hay servicio de voz configurado' });
+    return text;
+  }
+  if (reply.length > VOICE_MAX_CHARS) {
+    trace.push({ step: 'respuesta en texto: demasiado larga para audio' });
+    return text;
+  }
+  try {
+    const note = await synthesizeVoiceNote(cfg, reply, LANGUAGES[language.toLowerCase().slice(0, 2)] ?? language);
+    trace.push({ step: 'respuesta con voz', detail: { servicio: cfg.provider, modelo: cfg.model, voz: cfg.voice } });
+    const links = linksOf(reply);
+    return [{ type: 'audio', text: reply, ...note }, ...(links.length ? [{ type: 'text' as const, text: links.join('\n') }] : [])];
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log.warn({ err: msg }, 'No se pudo generar la nota de voz');
+    events.log('error', { message: `Respuesta con voz: ${msg}` }, convId);
+    trace.push({ step: 'voz falló: se responde en texto', detail: msg });
+    return text;
   }
 }
 
@@ -393,9 +428,9 @@ export async function deliver(conv: Conversation, items: OutgoingItem[], author:
     return conversations.addMessage(conv.id, {
       direction: 'out',
       author,
-      type: item.type === 'image' ? 'image' : 'text',
-      text: item.type === 'text' ? item.text : (item.caption ?? null),
-      mediaUrl: item.type === 'image' ? (item.publicPath ?? item.url) : null,
+      type: item.type,
+      text: item.type === 'image' ? (item.caption ?? null) : item.text,
+      mediaUrl: item.type === 'image' ? (item.publicPath ?? item.url) : item.type === 'audio' ? item.publicPath : null,
       externalId,
       meta: item.type === 'text' && item.quickReplies?.length ? { quickReplies: item.quickReplies } : null,
     });

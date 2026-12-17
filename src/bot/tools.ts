@@ -10,7 +10,9 @@ import { handoffToHuman } from './handoff.js';
 /** Elementos que el bot envía al cliente además del texto de la IA. */
 export type OutgoingItem =
   | { type: 'text'; text: string; quickReplies?: string[] }
-  | { type: 'image'; caption?: string; filePath: string | null; url: string | null; publicPath: string | null };
+  | { type: 'image'; caption?: string; filePath: string | null; url: string | null; publicPath: string | null }
+  /** Nota de voz del bot; `text` es lo que dice (queda en el historial). */
+  | { type: 'audio'; text: string; filePath: string; publicPath: string; mimeType: string };
 
 export interface ToolContext {
   conversation: Conversation;

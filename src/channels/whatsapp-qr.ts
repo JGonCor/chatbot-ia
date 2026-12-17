@@ -336,6 +336,9 @@ export class WhatsAppQrAdapter implements WhatsAppAdapter {
         const text = numberedOptions(toWhatsAppFormat(item.text), item.quickReplies);
         this.rememberSend(jid, text);
         ids.push(this.rememberSent(await sock.sendMessage(jid, { text })));
+      } else if (item.type === 'audio') {
+        this.rememberSend(jid, '');
+        ids.push(this.rememberSent(await sock.sendMessage(jid, { audio: { url: item.filePath }, mimetype: 'audio/ogg; codecs=opus', ptt: true })));
       } else {
         const source = item.filePath && fs.existsSync(item.filePath) ? { url: item.filePath } : item.url && /^https?:\/\//.test(item.url) ? { url: item.url } : null;
         if (!source) {

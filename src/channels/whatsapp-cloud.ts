@@ -125,10 +125,10 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
     return res.messages?.[0]?.id ?? null;
   }
 
-  private async uploadMedia(filePath: string): Promise<string> {
+  private async uploadMedia(filePath: string, mimeType?: string): Promise<string> {
     const cached = this.mediaCache.get(filePath);
     if (cached && Date.now() - cached.at < 20 * 86400_000) return cached.id;
-    const mime = IMAGE_MIME[path.extname(filePath).toLowerCase()] ?? 'image/jpeg';
+    const mime = mimeType ?? IMAGE_MIME[path.extname(filePath).toLowerCase()] ?? 'image/jpeg';
     const form = new FormData();
     form.append('messaging_product', 'whatsapp');
     form.append('type', mime);
@@ -180,6 +180,9 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
         const text = toWhatsAppFormat(item.text);
         const interactive = this.interactive(text, item.quickReplies ?? []);
         ids.push(await this.post({ to: conv.external_id, ...(interactive ?? { type: 'text', text: { body: numberedOptions(text, item.quickReplies).slice(0, 4096), preview_url: true } }) }));
+      } else if (item.type === 'audio') {
+        // OGG/Opus: WhatsApp lo muestra como nota de voz.
+        ids.push(await this.post({ to: conv.external_id, type: 'audio', audio: { id: await this.uploadMedia(item.filePath, 'audio/ogg') } }));
       } else {
         const image = item.url && /^https:\/\//.test(item.url) ? { link: item.url } : item.filePath ? { id: await this.uploadMedia(item.filePath) } : null;
         ids.push(image ? await this.post({ to: conv.external_id, type: 'image', image: { ...image, caption: item.caption?.slice(0, 1024) } }) : null);

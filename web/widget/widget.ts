@@ -193,6 +193,7 @@ declare global {
     .msg.user { align-self: flex-end; background: ${accent}; color: ${ink}; border-bottom-right-radius: 4px; margin-top: 4px; }
     .msg a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
     .msg img { display: block; max-width: 100%; border-radius: 10px; margin-bottom: 6px; }
+    .msg audio { display: block; width: 240px; max-width: 100%; height: 40px; margin-bottom: 6px; }
     .who { font-size: 11.5px; color: var(--muted); margin: 8px 2px 0; display: flex; align-items: center; gap: 5px; }
     .qrs { display: flex; flex-wrap: wrap; gap: 6px; align-self: flex-start; max-width: 100%; margin-top: 4px; }
     .qr { border: 1px solid var(--border); color: var(--text); background: var(--bg); padding: 7px 12px; border-radius: 999px; cursor: pointer; font-size: 13px; line-height: 1.2; transition: border-color .12s, background .12s; }
@@ -369,7 +370,7 @@ declare global {
       msgs.appendChild(box);
     };
 
-    const addMessage = (m: Pick<ChatMessage, 'from' | 'text' | 'mediaUrl' | 'quickReplies'> & { id?: number }) => {
+    const addMessage = (m: Pick<ChatMessage, 'from' | 'text' | 'mediaUrl' | 'quickReplies'> & { id?: number; type?: string }) => {
       if (m.id) {
         if (shown.has(m.id)) return;
         shown.add(m.id);
@@ -383,7 +384,13 @@ declare global {
         msgs.appendChild(who);
       }
       const bubble = el('div', `msg ${m.from}`);
-      if (m.mediaUrl) {
+      if (m.mediaUrl && m.type === 'audio') {
+        const audio = el('audio');
+        audio.controls = true;
+        audio.preload = 'none';
+        audio.src = new URL(m.mediaUrl, base).href;
+        bubble.appendChild(audio);
+      } else if (m.mediaUrl) {
         const img = el('img');
         img.src = new URL(m.mediaUrl, base).href;
         img.alt = m.text ?? 'Imagen';
