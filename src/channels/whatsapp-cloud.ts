@@ -249,6 +249,7 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
     let type: MessageType = 'text';
     let text: string | null = null;
     let mediaId: string | null = null;
+    let filename: string | null = null;
 
     switch (msg.type) {
       case 'text':
@@ -276,6 +277,8 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
       case 'document':
         type = 'document';
         text = msg.document?.caption ?? null;
+        mediaId = msg.document?.id ?? null;
+        filename = msg.document?.filename ?? null;
         break;
       case 'sticker':
         type = 'sticker';
@@ -290,7 +293,8 @@ export class WhatsAppCloudAdapter implements WhatsAppAdapter {
         type = 'other';
     }
 
-    const media = mediaId ? await this.downloadMedia(mediaId).catch((err: unknown) => (log.warn({ err }, 'No se pudo descargar el archivo'), null)) : null;
+    const downloaded = mediaId ? await this.downloadMedia(mediaId).catch((err: unknown) => (log.warn({ err }, 'No se pudo descargar el archivo'), null)) : null;
+    const media = downloaded ? { ...downloaded, filename } : null;
     await receive({
       channel: 'whatsapp',
       externalId: msg.from,

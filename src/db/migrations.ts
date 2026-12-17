@@ -117,4 +117,17 @@ export const migrations: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // WhatsApp por dispositivo vinculado pasó de whatsapp-web.js (…@c.us) a Baileys (…@s.whatsapp.net):
+    // se renombran los chats para que el historial de cada cliente siga en la misma conversación.
+    version: 2,
+    sql: `
+      UPDATE conversations SET external_id = substr(external_id, 1, length(external_id) - 5) || '@s.whatsapp.net'
+      WHERE channel = 'whatsapp' AND external_id LIKE '%@c.us'
+        AND NOT EXISTS (
+          SELECT 1 FROM conversations c2 WHERE c2.channel = 'whatsapp'
+            AND c2.external_id = substr(conversations.external_id, 1, length(conversations.external_id) - 5) || '@s.whatsapp.net'
+        );
+    `,
+  },
 ];

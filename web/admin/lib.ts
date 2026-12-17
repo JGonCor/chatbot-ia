@@ -252,7 +252,8 @@ export function statusBadge(state: string): HTMLElement {
   const map: Record<string, [string, string]> = {
     connected: ['badge-success', 'Conectado'],
     ready: ['badge-success', 'Activo'],
-    qr: ['badge-warning', 'Esperando QR'],
+    qr: ['badge-warning', 'Esperando vinculación'],
+    pairing: ['badge-warning', 'Esperando código'],
     starting: ['badge-warning', 'Iniciando'],
     disconnected: ['badge-danger', 'Desconectado'],
     error: ['badge-danger', 'Error'],

@@ -7,24 +7,33 @@ import type { AddressInfo } from 'node:net';
  */
 interface Msg {
   role: string;
-  content: string | null | { type: string; text?: string }[];
+  content: string | null | { type: string; text?: string; image_url?: { url: string } }[];
   tool_calls?: { id: string; function: { name: string; arguments: string } }[];
 }
 
-const textOf = (m: Msg | undefined) => (typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m!.content.map((p) => p.text ?? '').join(' ') : '');
+export const textOf = (m: Msg | undefined) => (typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m!.content.map((p) => p.text ?? '').join(' ') : '');
 
 export interface MockLlm {
   url: string;
   requests: { messages: Msg[]; tools?: unknown[] }[];
+  /** Audios recibidos por /audio/transcriptions (tamaño en bytes). */
+  transcriptions: number[];
   close: () => Promise<void>;
 }
 
 export async function startMockLlm(): Promise<MockLlm> {
   const requests: MockLlm['requests'] = [];
+  const transcriptions: number[] = [];
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
+      if (req.method === 'POST' && req.url?.endsWith('/audio/transcriptions')) {
+        transcriptions.push(body.length);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ text: 'Hola, ¿tienen neveras disponibles?' }));
+        return;
+      }
       if (req.method === 'GET' && req.url?.endsWith('/models')) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model' }, { id: 'mock-model-mini' }, { id: 'whisper-1' }] }));
@@ -61,5 +70,5 @@ export async function startMockLlm(): Promise<MockLlm> {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}/v1`, requests, close: () => new Promise((r) => server.close(() => r())) };
+  return { url: `http://127.0.0.1:${port}/v1`, requests, transcriptions, close: () => new Promise((r) => server.close(() => r())) };
 }

@@ -8,9 +8,13 @@ export interface BusEvents {
 }
 
 export interface ChannelStatus {
-  state: 'disabled' | 'starting' | 'qr' | 'connected' | 'disconnected' | 'error' | 'ready';
+  state: 'disabled' | 'starting' | 'qr' | 'pairing' | 'connected' | 'disconnected' | 'error' | 'ready';
   detail?: string;
   qr?: string | null;
+  /** Código de 8 caracteres para vincular con el número (modo dispositivo vinculado). */
+  pairingCode?: string | null;
+  pairingPhone?: string | null;
+  pairingExpiresAt?: string | null;
   account?: string | null;
   updatedAt: string;
 }

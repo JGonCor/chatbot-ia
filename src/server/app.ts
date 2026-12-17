@@ -97,6 +97,10 @@ export function createApp(): express.Express {
       res.status(400).json({ error: err.issues.map((i) => `${i.path.join('.') || 'dato'}: ${i.message}`).join('; ') });
       return;
     }
+    if ((err as { code?: string }).code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({ error: 'El archivo es demasiado grande.' });
+      return;
+    }
     const status = (err as { status?: number; statusCode?: number }).status ?? (err as { statusCode?: number }).statusCode ?? 500;
     const message = err instanceof Error ? err.message : 'Error interno';
     if (status >= 500) log.error({ err }, 'Error en la petición');

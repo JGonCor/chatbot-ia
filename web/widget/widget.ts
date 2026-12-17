@@ -16,6 +16,9 @@
 import chevronDownIcon from 'tabler:chevron-down';
 import headsetIcon from 'tabler:headset';
 import chatbotIcon from 'tabler:message-chatbot';
+import microphoneIcon from 'tabler:microphone';
+import paperclipIcon from 'tabler:paperclip';
+import stopIcon from 'tabler:player-stop';
 import sendIcon from 'tabler:send-2';
 
 interface WidgetConfig {
@@ -94,6 +97,16 @@ declare global {
     url.searchParams.set('key', key);
     const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' }, credentials: 'omit' });
     const data = (await res.json()) as T & { error?: string };
+    if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
+    return data;
+  };
+
+  /** Envía un archivo (multipart) al servidor del bot. */
+  const apiForm = async <T>(path: string, form: FormData): Promise<T> => {
+    const url = new URL(`/api/widget${path}`, base);
+    url.searchParams.set('key', key);
+    const res = await fetch(url, { method: 'POST', body: form, credentials: 'omit' });
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string };
     if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
     return data;
   };
@@ -195,6 +208,14 @@ declare global {
     textarea:focus { border-color: ${accent}; }
     .send { width: 42px; height: 42px; border-radius: 12px; border: 0; background: ${accent}; color: ${ink}; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
     .send:disabled { opacity: .45; cursor: default; }
+    .tool { width: 34px; height: 42px; border-radius: 10px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
+    .tool:hover { color: var(--text); background: var(--surface); }
+    .tool:disabled { opacity: .45; cursor: default; }
+    .tool:focus-visible { outline: 2px solid ${accent}; outline-offset: 2px; }
+    .tool.rec { color: #dc2626; animation: blink 1.2s infinite; }
+    .rec-time { font-size: 12.5px; color: #dc2626; align-self: center; min-width: 34px; }
+    .file-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+    .file-chip svg { opacity: .85; }
     .error { color: #dc2626; font-size: 12.5px; text-align: center; padding: 6px; }
     @media (max-width: 480px) {
       .wrap:not(.inline) .panel.open { position: fixed; inset: 0; width: 100%; height: 100%; border-radius: 0; border: 0; }
@@ -211,6 +232,12 @@ declare global {
   const ICON_AVATAR = svg(chatbotIcon, 21);
   const ICON_CLOSE = svg(chevronDownIcon, 20, 2);
   const ICON_AGENT = svg(headsetIcon, 13);
+  const ICON_CLIP = svg(paperclipIcon, 20);
+  const ICON_MIC = svg(microphoneIcon, 20);
+  const ICON_STOP = svg(stopIcon, 20);
+  const ICON_CLIP_SM = svg(paperclipIcon, 15);
+  const ICON_MIC_SM = svg(microphoneIcon, 15);
+  const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,audio/*,application/pdf,.pdf,.docx,.xlsx,.txt,.csv';
 
   async function init(): Promise<void> {
     let config: WidgetConfig;
@@ -277,7 +304,28 @@ declare global {
     send.type = 'submit';
     send.setAttribute('aria-label', 'Enviar');
     send.innerHTML = ICON_SEND; // ícono estático, sin datos de usuario
-    form.append(input, send);
+    // Adjuntar foto o archivo.
+    const fileInput = el('input');
+    fileInput.type = 'file';
+    fileInput.accept = ACCEPT;
+    fileInput.hidden = true;
+    const attach = el('button', 'tool');
+    attach.type = 'button';
+    attach.setAttribute('aria-label', 'Adjuntar foto o archivo');
+    attach.title = 'Adjuntar foto o archivo';
+    attach.innerHTML = ICON_CLIP; // ícono estático
+    // Nota de voz (solo si el navegador puede grabar).
+    const canRecord = typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+    const mic = el('button', 'tool');
+    mic.type = 'button';
+    mic.setAttribute('aria-label', 'Grabar nota de voz');
+    mic.title = 'Grabar nota de voz';
+    mic.innerHTML = ICON_MIC; // ícono estático
+    const recTime = el('span', 'rec-time');
+    recTime.hidden = true;
+    form.append(attach, fileInput, input, recTime);
+    if (canRecord) form.append(mic);
+    form.append(send);
     panel.append(head, msgs, form);
 
     // Lanzador flotante
@@ -377,11 +425,128 @@ declare global {
       }
     };
 
+    /** Burbuja del visitante para una foto, nota de voz o archivo. */
+    const addUserFile = (file: File, text: string) => {
+      clearQuickReplies();
+      const bubble = el('div', 'msg user');
+      if (file.type.startsWith('image/')) {
+        const img = el('img');
+        img.src = URL.createObjectURL(file);
+        img.alt = 'Imagen enviada';
+        img.addEventListener('load', scroll);
+        bubble.appendChild(img);
+      } else {
+        const chip = el('span', 'file-chip');
+        chip.innerHTML = file.type.startsWith('audio/') ? ICON_MIC_SM : ICON_CLIP_SM; // ícono estático
+        chip.appendChild(document.createTextNode(file.type.startsWith('audio/') ? 'Nota de voz' : file.name));
+        bubble.appendChild(chip);
+      }
+      if (text) bubble.appendChild(rich(`\n${text}`));
+      msgs.appendChild(bubble);
+      scroll();
+    };
+
+    const setBusy = (busy: boolean) => {
+      sending = busy;
+      send.disabled = busy;
+      attach.disabled = busy;
+      mic.disabled = busy && !recorder;
+    };
+
+    const sendFile = async (file: File) => {
+      if (sending) return;
+      if (file.size > 10 * 1024 * 1024) {
+        msgs.appendChild(el('div', 'error', 'El archivo es demasiado grande (máximo 10 MB).'));
+        scroll();
+        return;
+      }
+      const text = file.type.startsWith('audio/') ? '' : input.value.trim();
+      setBusy(true);
+      if (text) input.value = '';
+      addUserFile(file, text);
+      msgs.appendChild(typing);
+      scroll();
+      try {
+        const formData = new FormData();
+        formData.append('visitorId', visitorId!);
+        if (text) formData.append('text', text);
+        if (ds.name) formData.append('name', ds.name);
+        formData.append('file', file, file.name);
+        const { messages } = await apiForm<{ messages: ChatMessage[] }>('/messages/upload', formData);
+        typing.remove();
+        messages.forEach(addMessage);
+      } catch (err) {
+        typing.remove();
+        msgs.appendChild(el('div', 'error', (err as Error).message || 'No se pudo enviar. Intenta de nuevo.'));
+        scroll();
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    attach.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (file) void sendFile(file);
+    });
+
+    // --- Grabación de notas de voz ---
+    let recorder: MediaRecorder | null = null;
+    let recTimer: number | undefined;
+    const stopRecording = () => recorder?.state === 'recording' && recorder.stop();
+    mic.addEventListener('click', () => {
+      if (recorder) {
+        stopRecording();
+        return;
+      }
+      void navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          const type = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+          const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+          const chunks: Blob[] = [];
+          const started = Date.now();
+          recorder = rec;
+          rec.addEventListener('dataavailable', (e) => e.data.size && chunks.push(e.data));
+          rec.addEventListener('stop', () => {
+            stream.getTracks().forEach((t) => t.stop());
+            window.clearInterval(recTimer);
+            recorder = null;
+            mic.classList.remove('rec');
+            mic.innerHTML = ICON_MIC; // ícono estático
+            mic.setAttribute('aria-label', 'Grabar nota de voz');
+            recTime.hidden = true;
+            input.hidden = false;
+            const mime = (rec.mimeType || 'audio/webm').split(';')[0]!;
+            const blob = new Blob(chunks, { type: mime });
+            if (Date.now() - started < 800 || blob.size === 0) return; // toque accidental
+            const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : 'webm';
+            void sendFile(new File([blob], `nota-de-voz.${ext}`, { type: mime }));
+          });
+          rec.start();
+          mic.classList.add('rec');
+          mic.innerHTML = ICON_STOP; // ícono estático
+          mic.setAttribute('aria-label', 'Detener y enviar nota de voz');
+          input.hidden = true;
+          recTime.hidden = false;
+          recTime.textContent = '0:00';
+          recTimer = window.setInterval(() => {
+            const s = Math.floor((Date.now() - started) / 1000);
+            recTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+            if (s >= 120) stopRecording(); // máximo 2 minutos
+          }, 500);
+        })
+        .catch(() => {
+          msgs.appendChild(el('div', 'error', 'No se pudo usar el micrófono. Revisa los permisos del navegador.'));
+          scroll();
+        });
+    });
+
     const sendText = async (raw: string) => {
       const text = raw.trim();
       if (!text || sending) return;
-      sending = true;
-      send.disabled = true;
+      setBusy(true);
       input.value = '';
       addMessage({ from: 'user', text, mediaUrl: null, quickReplies: [] });
       msgs.appendChild(typing);
@@ -398,8 +563,7 @@ declare global {
         msgs.appendChild(el('div', 'error', (err as Error).message || 'No se pudo enviar. Intenta de nuevo.'));
         scroll();
       } finally {
-        sending = false;
-        send.disabled = false;
+        setBusy(false);
         input.focus();
       }
     };

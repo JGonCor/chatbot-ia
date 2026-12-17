@@ -23,6 +23,7 @@ import code from 'tabler:code';
 import copy from 'tabler:copy';
 import database from 'tabler:database';
 import deviceDesktop from 'tabler:device-desktop';
+import deviceMobile from 'tabler:device-mobile';
 import download from 'tabler:download';
 import externalLink from 'tabler:external-link';
 import eye from 'tabler:eye';
@@ -96,6 +97,7 @@ export const ICONS = {
   copy,
   database,
   'device-desktop': deviceDesktop,
+  'device-mobile': deviceMobile,
   download,
   'external-link': externalLink,
   eye,

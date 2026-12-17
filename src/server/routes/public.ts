@@ -9,6 +9,7 @@ import { childLogger } from '../../logger.js';
 import { settings } from '../../settings/store.js';
 import { createSession, destroySession, requireAuth, users } from '../auth.js';
 import { rateLimit } from '../rate-limit.js';
+import { chatUpload, incomingFromUpload } from '../uploads.js';
 
 const log = childLogger('http');
 
@@ -151,6 +152,17 @@ export function widgetRouter(): Router {
   r.post('/messages', limiter, async (req, res) => {
     const body = z.object({ visitorId, text: z.string().trim().min(1).max(2000), name: z.string().trim().max(80).optional(), page: z.string().max(500).optional() }).parse(req.body);
     const result = await receive({ channel: 'web', externalId: body.visitorId, name: body.name ?? null, type: 'text', text: body.text }, { debounceMs: 0 });
+    const conv = conversations.find('web', body.visitorId);
+    res.json({ messages: result.messages.map(publicMessage), status: conv?.status ?? 'bot' });
+  });
+
+  // Foto, nota de voz o archivo (multipart: file, visitorId, text opcional).
+  const uploadLimiter = rateLimit({ windowMs: 60_000, max: 8, message: 'Estás enviando muchos archivos seguidos. Espera un momento.' });
+  r.post('/messages/upload', uploadLimiter, chatUpload.single('file'), async (req, res) => {
+    const body = z.object({ visitorId, text: z.string().trim().max(2000).optional(), name: z.string().trim().max(80).optional() }).parse(req.body);
+    if (!req.file) return res.status(400).json({ error: 'Falta el archivo.' });
+    const { type, media } = incomingFromUpload(req.file);
+    const result = await receive({ channel: 'web', externalId: body.visitorId, name: body.name ?? null, type, text: type === 'audio' ? null : body.text || null, media }, { debounceMs: 0 });
     const conv = conversations.find('web', body.visitorId);
     res.json({ messages: result.messages.map(publicMessage), status: conv?.status ?? 'bot' });
   });

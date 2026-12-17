@@ -209,6 +209,7 @@ export async function botPage(): Promise<HTMLElement> {
       { type: 'toggle', key: 'captureLeads', label: 'Registrar clientes potenciales' },
       { type: 'toggle', key: 'audioEnabled', label: 'Entender notas de voz (transcripción)' },
       { type: 'toggle', key: 'imagesEnabled', label: 'Entender imágenes que envía el cliente' },
+      { type: 'toggle', key: 'documentsEnabled', label: 'Leer archivos que envía el cliente (PDF, Word, Excel y texto)' },
       { type: 'number', key: 'maxReplyChars', label: 'Largo máximo de respuesta (caracteres)', min: 100, max: 4000 },
       { type: 'number', key: 'historyMessages', label: 'Mensajes de contexto que recuerda', min: 2, max: 60 },
       { type: 'number', key: 'debounceMs', label: 'Espera para agrupar mensajes seguidos (ms)', min: 0, max: 15000, step: 500, help: 'Si el cliente escribe varios mensajes seguidos, el bot espera y responde una sola vez.' },

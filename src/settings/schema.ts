@@ -85,6 +85,8 @@ export const botSchema = z.object({
   historyMessages: z.coerce.number().int().min(2).max(60).default(16),
   audioEnabled: z.boolean().default(true),
   imagesEnabled: z.boolean().default(true),
+  /** Leer archivos que envía el cliente (PDF, Word, Excel y texto). */
+  documentsEnabled: z.boolean().default(true),
   errorMessage: str('Tuve un problema técnico. ¿Puedes intentarlo de nuevo en un momento?'),
 });
 

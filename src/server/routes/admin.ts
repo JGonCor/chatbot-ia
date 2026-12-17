@@ -17,6 +17,7 @@ import { env } from '../../env.js';
 import { bus } from '../../events.js';
 import { knowledge } from '../../knowledge/repository.js';
 import { exportBackup, importBackup } from '../../settings/backup.js';
+import { chatUpload, incomingFromUpload } from '../uploads.js';
 import { AI_PROVIDERS, SECRET_PLACEHOLDER, settingsSchemas, type AiSettings, type SettingsKey } from '../../settings/schema.js';
 import { settings } from '../../settings/store.js';
 import { requireAdmin, users } from '../auth.js';
@@ -319,6 +320,14 @@ export function adminRouter(): Router {
     await channels.restartWhatsApp();
     res.json(channels.status());
   });
+  r.post('/channels/whatsapp/pairing-code', requireAdmin, async (req, res) => {
+    const phone = z.string().trim().min(6).max(30).parse(req.body?.phone);
+    try {
+      res.json(await channels.requestPairingCode(phone));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
   r.post('/channels/whatsapp/logout', requireAdmin, async (_req, res) => {
     await channels.logoutWhatsApp();
     res.json(channels.status());
@@ -333,6 +342,13 @@ export function adminRouter(): Router {
       if (existing) conversations.remove(existing.id);
     }
     const result = await receive({ channel: 'test', externalId, name: req.user!.name, type: 'text', text }, { debounceMs: 0 });
+    res.json(result);
+  });
+  r.post('/playground/upload', chatUpload.single('file'), async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Falta el archivo.' });
+    const text = z.string().trim().max(2000).optional().parse(req.body?.text);
+    const { type, media } = incomingFromUpload(req.file);
+    const result = await receive({ channel: 'test', externalId: `admin-${req.user!.id}`, name: req.user!.name, type, text: type === 'audio' ? null : text || null, media }, { debounceMs: 0 });
     res.json(result);
   });
   r.post('/playground/reset', (req, res) => {

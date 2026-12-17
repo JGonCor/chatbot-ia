@@ -39,13 +39,19 @@ export function renderMessage(m: Msg): HTMLElement {
   } catch {
     quickReplies = [];
   }
+  let docName: string | null = null;
+  try {
+    docName = m.meta ? ((JSON.parse(m.meta) as { document?: { name?: string } }).document?.name ?? null) : null;
+  } catch {
+    docName = null;
+  }
   const media =
     m.media_url && m.type === 'image'
       ? h('img', { src: m.media_url, alt: 'Imagen', loading: 'lazy' })
       : m.media_url && m.type === 'audio'
         ? h('audio', { src: m.media_url, controls: true, preload: 'none' })
         : m.media_url
-          ? h('a', { class: 'file', href: m.media_url, target: '_blank', rel: 'noopener' }, icon('paperclip', 15), `Archivo (${m.type})`)
+          ? h('a', { class: 'file', href: m.media_url, target: '_blank', rel: 'noopener' }, icon('paperclip', 15), docName ?? `Archivo (${m.type})`)
           : null;
   const who = m.direction === 'out' ? (m.author === 'agent' ? 'Asesor' : 'Bot') : '';
   return h(

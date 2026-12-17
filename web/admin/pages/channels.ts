@@ -5,7 +5,7 @@ import { isAdmin, onLeave, onStream } from '../state.js';
 type Obj = Record<string, unknown>;
 
 interface ChannelStatus {
-  whatsapp: { state: string; mode: string; detail?: string; qr?: string | null; account?: string | null };
+  whatsapp: { state: string; mode: string; detail?: string; qr?: string | null; account?: string | null; pairingCode?: string | null; pairingPhone?: string | null; pairingExpiresAt?: string | null };
   webhookUrl: string | null;
   verifyToken: string;
   publicUrl: string | null;
@@ -14,7 +14,7 @@ interface ChannelStatus {
 
 const MODES: { id: string; title: string; text: string; icon: IconName }[] = [
   { id: 'off', title: 'Desactivado', text: 'Solo chat web.', icon: 'circle-x' },
-  { id: 'qr', title: 'Código QR', text: 'Vincula un WhatsApp escaneando un QR. Rápido para empezar; no es oficial y conviene para volumen bajo.', icon: 'qrcode' },
+  { id: 'qr', title: 'Dispositivo vinculado', text: 'Vincula un WhatsApp con un código QR o con un código de 8 caracteres. Rápido para empezar; no es oficial y conviene para volumen bajo.', icon: 'qrcode' },
   { id: 'cloud', title: 'API oficial (Cloud API)', text: 'WhatsApp Business Platform de Meta. Estable, con botones y sin riesgo de bloqueo. El número queda solo para la API.', icon: 'shield-check' },
   { id: 'coexistence', title: 'Coexistencia oficial', text: 'API oficial y app WhatsApp Business en el mismo número: el equipo sigue respondiendo desde el celular y el bot se pausa cuando ellos escriben.', icon: 'arrows-exchange' },
 ];
@@ -30,9 +30,28 @@ export async function channelsPage(): Promise<HTMLElement> {
 
   // ------------------------------------------------ Estado en vivo
   const statusBox = h('div', { class: 'status-panel' });
+  // Vincular con el número de teléfono (código de 8 caracteres) en vez de escanear el QR.
+  const phoneInput = h('input', { type: 'tel', inputmode: 'tel', autocomplete: 'off', placeholder: 'Ej: 573001234567', 'aria-label': 'Número de WhatsApp con indicativo' });
+  const codeBtn = button('Obtener código', { icon: 'key', disabled: !isAdmin() });
+  codeBtn.addEventListener('click', () =>
+    void withBusy(codeBtn, async () => {
+      const phone = phoneInput.value.trim();
+      if (!phone) {
+        toast('Escribe el número con el indicativo del país.', 'error');
+        return;
+      }
+      const res = await api<{ code: string; expiresAt: string }>('/api/admin/channels/whatsapp/pairing-code', { body: { phone } });
+      status = { ...status, whatsapp: { ...status.whatsapp, state: 'pairing', qr: null, pairingCode: res.code, pairingPhone: phone.replace(/\D/g, ''), pairingExpiresAt: res.expiresAt } };
+      renderStatus();
+    }),
+  );
+  const linking = () => ['qr', 'pairing'].includes(status.whatsapp.state) || (status.whatsapp.state === 'disconnected' && !status.whatsapp.account);
+  const timeOf = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : '');
+
   const renderStatus = () => {
     clear(statusBox);
     const wa = status.whatsapp;
+    const showLink = data.whatsapp.mode === 'qr' && wa.mode === 'qr' && linking();
     add(
       statusBox,
       h(
@@ -41,17 +60,39 @@ export async function channelsPage(): Promise<HTMLElement> {
         h('div', { class: 'row' }, h('strong', null, 'Estado de la conexión'), statusBadge(wa.state)),
         wa.account ? h('div', { class: 'row small' }, icon('brand-whatsapp', 16), wa.account) : null,
         wa.detail ? h('p', { class: 'small muted' }, wa.detail) : null,
-        wa.qr
+        wa.pairingCode
           ? h(
               'ol',
               { class: 'steps' },
               h('li', null, 'Abre WhatsApp en el teléfono del negocio.'),
               h('li', null, 'Ve a Configuración y luego a Dispositivos vinculados.'),
-              h('li', null, 'Toca Vincular dispositivo y escanea este código.'),
+              h('li', null, 'Toca Vincular dispositivo y luego «Vincular con el número de teléfono».'),
+              h('li', null, `Escribe el código. Vence hacia las ${timeOf(wa.pairingExpiresAt)}; si vence, pide otro.`),
+            )
+          : wa.qr
+            ? h(
+                'ol',
+                { class: 'steps' },
+                h('li', null, 'Abre WhatsApp en el teléfono del negocio.'),
+                h('li', null, 'Ve a Configuración y luego a Dispositivos vinculados.'),
+                h('li', null, 'Toca Vincular dispositivo y escanea este código.'),
+              )
+            : null,
+        showLink
+          ? h(
+              'div',
+              { class: 'stack', style: { marginTop: '10px' } },
+              h('div', { class: 'section-title', style: { margin: '0' } }, icon('device-mobile', 17), '¿El teléfono está en otro lugar?'),
+              h('p', { class: 'small muted' }, 'Escribe el número de WhatsApp del negocio con el indicativo del país y pide un código de 8 caracteres para escribirlo en el teléfono.'),
+              h('div', { class: 'row' }, phoneInput, codeBtn),
             )
           : null,
       ),
-      wa.qr ? h('div', { class: 'qr-box' }, h('img', { src: wa.qr, alt: 'Código QR de WhatsApp' })) : null,
+      wa.pairingCode
+        ? h('div', { class: 'pairing-code', 'aria-label': 'Código de vinculación' }, wa.pairingCode)
+        : wa.qr
+          ? h('div', { class: 'qr-box' }, h('img', { src: wa.qr, alt: 'Código QR de WhatsApp' }))
+          : null,
     );
   };
   renderStatus();
@@ -84,6 +125,7 @@ export async function channelsPage(): Promise<HTMLElement> {
               data.whatsapp.mode = m.id;
               renderModes();
               renderCloud();
+              renderStatus();
             },
           },
           h('span', { class: 'choice-icon' }, icon(m.icon, 18)),
@@ -157,7 +199,7 @@ export async function channelsPage(): Promise<HTMLElement> {
   const logout = button('Desvincular número', { icon: 'unlink', kind: 'danger', disabled: !isAdmin() });
   logout.addEventListener('click', () =>
     void withBusy(logout, async () => {
-      if (!(await confirmDialog('Se cerrará la sesión de WhatsApp vinculada y tendrás que escanear un nuevo QR.', 'Desvincular'))) return;
+      if (!(await confirmDialog('Se cerrará la sesión de WhatsApp vinculada y tendrás que vincular el número otra vez (QR o código).', 'Desvincular'))) return;
       await api('/api/admin/channels/whatsapp/logout', { method: 'POST' });
     }),
   );

@@ -17,7 +17,7 @@ Cada bot corre por separado: si uno falla o se reinicia, los demás siguen funci
 
 ## 1. Comprar el VPS
 
-1. En Hostinger elige **VPS KVM 1** (4 GB de RAM). Alcanza para unos 6 bots con modo QR o 15–20 sin QR. Si se llena, puedes subir a KVM 2 sin reinstalar.
+1. En Hostinger elige **VPS KVM 1** (4 GB de RAM). Alcanza para unos 10 bots con WhatsApp como dispositivo vinculado o 15–20 solo con API oficial y chat web. Si se llena, puedes subir a KVM 2 sin reinstalar.
 2. **Sistema operativo:** elige **Ubuntu 24.04**. Si aparece la plantilla *Ubuntu 24.04 con Docker*, mejor: te ahorras el paso 3.2.
 3. **Ubicación:** la más cercana a tus clientes (por ejemplo, Brasil o Estados Unidos para Colombia).
 4. Define una **contraseña de root** fuerte (o agrega una llave SSH si sabes usarla).
@@ -64,7 +64,7 @@ Si además activas el firewall del hPanel, abre allí los mismos puertos: 22, 80
 
 ### 3.4 Memoria de intercambio (recomendado)
 
-Evita que un pico de memoria del modo QR tumbe un bot:
+Evita que un pico de memoria tumbe un bot:
 
 ```bash
 fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
@@ -158,7 +158,7 @@ Después entra a `https://bot.tiendaana.com/admin` y sigue los pasos de configur
 
 Desde el panel del cliente → **Canales**:
 
-- **QR:** elige el modo QR y escanea el código con el WhatsApp del negocio (*Dispositivos vinculados*). La sesión queda guardada y sobrevive a reinicios.
+- **Dispositivo vinculado:** elige ese modo, guarda y escanea el QR con el WhatsApp del negocio (*Dispositivos vinculados*). Si el teléfono está en otro lugar, escribe el número con el indicativo (ej: 573001234567), pulsa **Obtener código** y en el teléfono entra a *Dispositivos vinculados → Vincular dispositivo → Vincular con el número de teléfono* para escribir el código de 8 caracteres. La sesión queda guardada en `data/whatsapp` y sobrevive a reinicios.
 - **API oficial o coexistencia:** el panel muestra la **URL del webhook** (`https://bot.tiendaana.com/webhook/whatsapp`) y el token de verificación para pegarlos en Meta. El paso a paso está en la sección «WhatsApp: los tres modos» del README.
 
 ## 9. Actualizar los bots cuando haya mejoras
@@ -170,6 +170,8 @@ cd /opt/chatbot/deploy
 ```
 
 Descarga el código nuevo (opción A), reconstruye la imagen y reinicia los bots. Los datos no se tocan. Cada bot queda fuera de línea unos segundos.
+
+> **Actualización a Baileys (sin Chromium):** después de esta actualización, cada bot que usaba el modo QR debe vincular su WhatsApp otra vez desde *Canales* (QR o código). Las conversaciones se conservan.
 
 ## 10. Copias de seguridad
 
@@ -241,7 +243,7 @@ Todos se ejecutan dentro de `/opt/chatbot/deploy`.
 | Recuperar la contraseña del panel | `docker exec bot-tienda-ana node dist/cli/reset-password.js correo@x.com NuevaClave123` |
 | Ver las variables de un bot | `cat clientes/tienda-ana/.env` |
 | Aplicar un cambio en el `.env` | `docker compose -f clientes/tienda-ana/compose.yml up -d` |
-| Dar más memoria a un bot | agrega `MEMORIA=1g` a su `.env` y aplica el cambio (por defecto 768m) |
+| Dar más memoria a un bot | agrega `MEMORIA=1g` a su `.env` y aplica el cambio (por defecto 512m) |
 | Apagar un bot sin borrar sus datos | `docker compose -f clientes/tienda-ana/compose.yml down` |
 | Volver a encenderlo | `docker compose -f clientes/tienda-ana/compose.yml up -d` |
 
@@ -262,7 +264,7 @@ docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 |---|---|
 | El navegador dice que la conexión no es segura o no abre | El DNS aún no apunta al VPS (revisa con `nslookup`) o los puertos 80/443 están cerrados en el firewall. Caddy reintenta solo; revisa con `docker compose logs caddy`. |
 | Error 502 | El bot está arrancando o se cayó. Mira `docker logs --tail 50 bot-tienda-ana`. |
-| El QR se desconecta o el bot se reinicia solo | Falta memoria. Revisa `docker stats --no-stream`; si está cerca del límite, sube `MEMORIA` en su `.env`. Si todo el VPS está lleno, pasa a un plan con más RAM. |
+| WhatsApp se desconecta o el bot se reinicia solo | Revisa *Canales*: si dice que el código venció, pulsa *Reiniciar conexión*; si la sesión se cerró desde el teléfono, vincula de nuevo. Si no, puede faltar memoria. Revisa `docker stats --no-stream`; si está cerca del límite, sube `MEMORIA` en su `.env`. Si todo el VPS está lleno, pasa a un plan con más RAM. |
 | Meta no verifica el webhook | Confirma que `https://dominio/admin` abre, que el token de verificación coincide y que el App Secret está en el panel. |
 | Olvidaste la contraseña | Usa el comando «Recuperar la contraseña» de la tabla anterior. |
 | Cambiaste `APP_SECRET` y las claves de API dejaron de funcionar | Vuelve a poner el valor anterior (está en los respaldos) o escribe de nuevo las claves en el panel. **No cambies `APP_SECRET` después de crear el bot.** |

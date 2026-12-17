@@ -12,6 +12,8 @@ function stepIcon(step: string): IconName {
   if (/filtro|guard|bloque|tema|inyecc|manipul/.test(s)) return 'shield-check';
   if (/busc|cat[aá]logo|producto/.test(s)) return 'search';
   if (/imagen|foto/.test(s)) return 'photo';
+  if (/audio|voz/.test(s)) return 'microphone';
+  if (/archivo/.test(s)) return 'paperclip';
   if (/asesor|deriv|handoff/.test(s)) return 'arrows-exchange';
   if (/cliente potencial|lead/.test(s)) return 'user-star';
   if (/conocimiento|informaci/.test(s)) return 'books';
@@ -26,37 +28,67 @@ export async function playgroundPage(): Promise<HTMLElement> {
   const traceBox = h('div', { class: 'trace' }, traceIntro());
   const input = h('textarea', { placeholder: 'Escribe un mensaje de prueba (Enter para enviar)', 'aria-label': 'Mensaje de prueba', rows: 1 });
   const sendBtn = button('Enviar', { icon: 'send', kind: 'primary' });
+  const fileInput = h('input', { type: 'file', hidden: true, accept: 'image/jpeg,image/png,image/webp,image/gif,audio/*,application/pdf,.pdf,.docx,.xlsx,.txt,.csv' });
+  const attachBtn = button(null, { icon: 'paperclip', title: 'Adjuntar foto, audio o archivo (PDF, Word, Excel, texto)' });
   let started = false;
 
   const addUser = (text: string) => msgBox.appendChild(renderMessage({ id: 0, direction: 'in', author: 'user', type: 'text', text, media_url: null, meta: null, created_at: new Date().toISOString() }));
+
+  const showResult = (res: Result) => {
+    for (const m of res.messages) msgBox.appendChild(renderMessage(m));
+    msgBox.scrollTop = msgBox.scrollHeight;
+    clear(traceBox);
+    if (res.trace.length === 0) traceBox.appendChild(h('div', { class: 'trace-step' }, h('strong', null, icon('sparkles', 15), 'Respuesta directa, sin herramientas')));
+    for (const t of res.trace) {
+      traceBox.appendChild(
+        h(
+          'div',
+          { class: 'trace-step' },
+          h('strong', null, icon(stepIcon(t.step), 15), t.step),
+          t.detail !== undefined ? h('pre', null, typeof t.detail === 'string' ? t.detail : JSON.stringify(t.detail, null, 2)) : null,
+        ),
+      );
+    }
+  };
+
+  const begin = () => {
+    if (!started) {
+      clear(msgBox);
+      started = true;
+    }
+  };
 
   const send = () =>
     withBusy(sendBtn, async () => {
       const text = input.value.trim();
       if (!text) return;
-      if (!started) {
-        clear(msgBox);
-        started = true;
-      }
+      begin();
       input.value = '';
       addUser(text);
       msgBox.scrollTop = msgBox.scrollHeight;
-      const res = await api<Result>('/api/admin/playground', { body: { text } });
-      for (const m of res.messages) msgBox.appendChild(renderMessage(m));
-      msgBox.scrollTop = msgBox.scrollHeight;
-      clear(traceBox);
-      if (res.trace.length === 0) traceBox.appendChild(h('div', { class: 'trace-step' }, h('strong', null, icon('sparkles', 15), 'Respuesta directa, sin herramientas')));
-      for (const t of res.trace) {
-        traceBox.appendChild(
-          h(
-            'div',
-            { class: 'trace-step' },
-            h('strong', null, icon(stepIcon(t.step), 15), t.step),
-            t.detail !== undefined ? h('pre', null, typeof t.detail === 'string' ? t.detail : JSON.stringify(t.detail, null, 2)) : null,
-          ),
-        );
-      }
+      showResult(await api<Result>('/api/admin/playground', { body: { text } }));
     });
+
+  const sendFile = (file: File) =>
+    withBusy(attachBtn, async () => {
+      begin();
+      const text = input.value.trim();
+      input.value = '';
+      const kind = file.type.startsWith('image/') ? 'Imagen' : file.type.startsWith('audio/') ? 'Nota de voz' : 'Archivo';
+      addUser(`[${kind}: ${file.name}]${text ? `\n${text}` : ''}`);
+      msgBox.scrollTop = msgBox.scrollHeight;
+      const form = new FormData();
+      form.append('file', file, file.name);
+      if (text) form.append('text', text);
+      showResult(await api<Result>('/api/admin/playground/upload', { form }));
+    });
+
+  attachBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (file) void sendFile(file);
+  });
 
   sendBtn.addEventListener('click', () => void send());
   input.addEventListener('keydown', (e) => {
@@ -85,7 +117,7 @@ export async function playgroundPage(): Promise<HTMLElement> {
     h(
       'div',
       { class: 'grid grid-play' },
-      h('div', { class: 'card flush thread play-thread' }, msgBox, h('div', { class: 'composer' }, input, sendBtn)),
+      h('div', { class: 'card flush thread play-thread' }, msgBox, h('div', { class: 'composer' }, attachBtn, fileInput, input, sendBtn)),
       h(
         'div',
         { class: 'grid' },

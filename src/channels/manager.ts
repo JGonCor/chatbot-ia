@@ -69,6 +69,12 @@ class ChannelManager {
     return { whatsapp: { ...this.whatsappStatus, mode: settings.get('channels').whatsapp.mode } };
   }
 
+  /** Pide el código de 8 caracteres para vincular un número (solo modo dispositivo vinculado). */
+  async requestPairingCode(phone: string): Promise<{ code: string; expiresAt: string }> {
+    if (!(this.whatsapp instanceof WhatsAppQrAdapter)) throw new Error('El código de vinculación solo existe en el modo «Dispositivo vinculado». Guarda ese modo primero.');
+    return this.whatsapp.requestPairingCode(phone);
+  }
+
   cloudAdapter(): WhatsAppCloudAdapter | null {
     return this.whatsapp instanceof WhatsAppCloudAdapter ? this.whatsapp : null;
   }

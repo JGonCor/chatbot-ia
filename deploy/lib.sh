@@ -42,10 +42,8 @@ services:
       TRUST_PROXY: "1"
     volumes:
       - data:/app/data
-    # Memoria máxima del bot (el modo QR usa más por su navegador).
-    mem_limit: \${MEMORIA:-768m}
-    # Chromium (modo QR) necesita memoria compartida.
-    shm_size: "512mb"
+    # Memoria máxima del bot.
+    mem_limit: \${MEMORIA:-512m}
     networks: [$RED]
     logging:
       driver: json-file

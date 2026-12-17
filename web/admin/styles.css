@@ -463,6 +463,7 @@ td.actions .btn + .btn { margin-left: 4px; }
 .code-block code { flex: 1; white-space: pre-wrap; word-break: break-all; padding-top: 5px; color: var(--text-2); }
 .qr-box { display: grid; place-items: center; padding: 14px; background: #fff; border-radius: var(--radius); border: 1px solid var(--border); width: fit-content; }
 .qr-box img { width: 248px; height: 248px; }
+.pairing-code { font: 600 30px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; padding: 18px 22px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); align-self: center; user-select: all; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 8px; }
 .steps li { counter-increment: step; display: flex; gap: 10px; color: var(--text-2); font-size: 13px; }
 .steps li::before { content: counter(step); width: 22px; height: 22px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; font-weight: 600; display: grid; place-items: center; flex-shrink: 0; color: var(--text); }

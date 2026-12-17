@@ -5,6 +5,7 @@ import { getProvider, getTranscriber } from '../ai/index.js';
 import { AiConfigError, type ImagePart } from '../ai/types.js';
 import { catalog } from '../catalog/repository.js';
 import { chatMediaDir } from '../catalog/images.js';
+import { documentKind, documentOf, extractDocument } from '../lib/documents.js';
 import { run } from '../db/database.js';
 import {
   conversations,
@@ -78,7 +79,14 @@ const MEDIA_EXT: Record<string, string> = {
   'audio/webm': '.webm',
   'video/mp4': '.mp4',
   'application/pdf': '.pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
 };
+
+/** Máximo de caracteres de un archivo que se pasan a la IA. */
+export const DOCUMENT_MAX_CHARS = 12_000;
 
 function saveIncomingMedia(media: IncomingMedia): string {
   const mime = media.mimeType.split(';')[0]!.trim();
@@ -192,10 +200,12 @@ async function processBatch(convId: number, items: { message: Message; media: In
   const handler = handlers.get(conv.channel);
   void handler?.typing?.(conv).catch(() => undefined);
 
-  // --- Audios e imágenes ---
+  // --- Notas de voz, imágenes y archivos ---
   const images: ImagePart[] = [];
   const texts: string[] = [];
-  let unreadableAudio = false;
+  /** Lo que no se pudo entender, para responder con un mensaje claro. */
+  const unread = { audio: false, image: false, video: false, document: false, other: false };
+  let documents = 0;
   for (const { message, media } of items) {
     if (message.type === 'audio' && media) {
       const transcriber = bot.audioEnabled ? getTranscriber() : null;
@@ -212,22 +222,74 @@ async function processBatch(convId: number, items: { message: Message; media: In
           log.warn({ err }, 'No se pudo transcribir el audio');
         }
       }
-      unreadableAudio = true;
+      unread.audio = true;
       continue;
     }
-    if (message.type === 'image' && media && bot.imagesEnabled && ai.vision && media.buffer.length < 5_000_000 && /^image\/(jpeg|png|webp|gif)/.test(media.mimeType)) {
-      images.push({ mimeType: media.mimeType.split(';')[0]!, data: media.buffer.toString('base64') });
+    // Una foto enviada "como documento" se trata como imagen.
+    const isImage = media && /^image\/(jpeg|png|webp|gif)/.test(media.mimeType) && (message.type === 'image' || message.type === 'document');
+    if (isImage) {
+      if (bot.imagesEnabled && ai.vision && media.buffer.length < 5_000_000) {
+        images.push({ mimeType: media.mimeType.split(';')[0]!, data: media.buffer.toString('base64') });
+        trace.push({ step: 'imagen recibida' });
+      } else unread.image = true;
+      if (message.text) texts.push(message.text);
+      continue;
     }
+    if (message.type === 'document') {
+      const name = media?.filename || 'archivo';
+      const readable = media && bot.documentsEnabled && media.buffer.length <= 20 * 1024 * 1024 && documentKind(media.mimeType, media.filename);
+      if (readable) {
+        try {
+          const doc = await extractDocument(media.buffer, media.mimeType, media.filename, DOCUMENT_MAX_CHARS);
+          if (doc) {
+            const meta = { document: { name, kind: doc.kind, pages: doc.pages ?? null, truncated: doc.truncated, text: doc.text } };
+            run('UPDATE messages SET meta = ? WHERE id = ?', JSON.stringify(meta), message.id);
+            message.meta = JSON.stringify(meta);
+            documents++;
+            trace.push({ step: 'archivo leído', detail: { nombre: name, tipo: doc.kind, paginas: doc.pages, caracteres: doc.text.length, recortado: doc.truncated } });
+            texts.push(message.text ? `${message.text}\n[Archivo «${name}»]` : `[El cliente envió el archivo «${name}»]`);
+            continue;
+          }
+        } catch (err) {
+          log.warn({ err, name }, 'No se pudo leer el archivo');
+        }
+      }
+      unread.document = true;
+      if (message.text) texts.push(message.text);
+      continue;
+    }
+    if (message.type === 'video') unread.video = true;
+    else if (message.type === 'sticker' || message.type === 'other') unread.other = !message.text;
+    else if (message.type === 'image') unread.image = true;
     if (message.text) texts.push(message.text);
   }
 
   let text = texts.join('\n').trim();
   if (!text && images.length === 0) {
-    const reply = unreadableAudio
+    const reply = unread.audio
       ? 'Por ahora no puedo escuchar audios. ¿Me lo puedes escribir?'
-      : 'Por ahora solo puedo leer mensajes de texto. ¿Me cuentas por escrito qué necesitas?';
+      : unread.document
+        ? 'No pude leer ese archivo. Envíalo en PDF, Word, Excel o texto, o cuéntame por escrito qué necesitas.'
+        : unread.video
+          ? 'No puedo ver videos. ¿Me cuentas por escrito o con una foto qué necesitas?'
+          : unread.image
+            ? 'Por ahora no puedo ver imágenes. ¿Me cuentas por escrito qué necesitas?'
+            : 'Por ahora solo puedo leer mensajes de texto. ¿Me cuentas por escrito qué necesitas?';
     return { messages: await deliver(conv, [{ type: 'text', text: reply }]), trace };
   }
+  // Lo que el cliente envió sin poder entenderse se le avisa a la IA para que lo diga.
+  const notes = [
+    unread.audio ? 'una nota de voz que no se pudo transcribir' : null,
+    unread.document ? 'un archivo que no se pudo leer' : null,
+    unread.video ? 'un video (no puedes verlo)' : null,
+    unread.image ? 'una imagen que no puedes ver' : null,
+  ].filter(Boolean);
+  const unreadNote = notes.length ? `(El cliente también envió ${notes.join(', ')}; pídele que lo escriba si lo necesitas.)` : '';
+  /** Texto de los archivos de este lote: también pasa por los filtros. */
+  const documentText = items
+    .map(({ message }) => documentOf(message)?.text ?? '')
+    .filter(Boolean)
+    .join('\n');
 
   // --- Respuesta a un menú numerado ---
   const previousBot = lastBotMessage(conv.id);
@@ -242,13 +304,13 @@ async function processBatch(convId: number, items: { message: Message; media: In
 
   // --- Bienvenida (sin gastar IA) ---
   const isFirstContact = !previousBot;
-  if (isFirstContact && bot.welcomeMessage && isTrivialMessage(text) && images.length === 0) {
+  if (isFirstContact && bot.welcomeMessage && isTrivialMessage(text) && images.length === 0 && documents === 0) {
     trace.push({ step: 'bienvenida' });
     return { messages: await deliver(conv, [{ type: 'text', text: bot.welcomeMessage, quickReplies: bot.quickReplies }]), trace };
   }
 
-  // --- Guardarraíles previos ---
-  const pre = preCheck(text, guardrails);
+  // --- Guardarraíles previos (también sobre el contenido de los archivos) ---
+  const pre = preCheck(documentText ? `${text}\n${documentText}` : text, guardrails);
   if (pre.action === 'reply') {
     events.log('guardrail', { reason: pre.reason, text: text.slice(0, 300) }, conv.id);
     trace.push({ step: 'bloqueado', detail: pre.reason });
@@ -258,7 +320,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
   try {
     const provider = getProvider();
     const decision = await classifyTopic(provider, {
-      text,
+      text: documentText ? `${text}\n[Inicio del archivo]: ${documentText.slice(0, 1500)}` : text,
       lastBotMessage: previousBot?.text,
       business,
       guardrails,
@@ -278,6 +340,7 @@ async function processBatch(convId: number, items: { message: Message; media: In
     // Si respondió con el número de una opción del menú, se aclara a la IA qué opción eligió.
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     if (menuChoice && lastUser && lastUser.role === 'user') lastUser.text += `\n(El cliente eligió la opción del menú: "${menuChoice}")`;
+    if (unreadNote && lastUser && lastUser.role === 'user') lastUser.text += `\n${unreadNote}`;
     const ctx: ToolContext = { conversation: conv, outbox: [], sentImages: new Set(), handedOff: false };
     let reply = await runAgent({ provider, system, messages, ctx, temperature: ai.temperature, maxTokens: ai.maxTokens, trace });
 

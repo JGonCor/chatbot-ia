@@ -3,10 +3,10 @@
 Asistente con IA para negocios, listo para usar con cualquier cliente: solo hay que **poner la API key del modelo de IA** y llenar los datos del negocio desde el panel.
 
 - **Cualquier modelo de IA:** OpenAI, Anthropic Claude, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, xAI, Ollama (local) o cualquier servicio compatible con OpenAI.
-- **Canales:** WhatsApp por **código QR**, **API oficial (Cloud API)** o **coexistencia oficial** (API + app WhatsApp Business en el mismo número), **widget web** para cualquier sitio, **página de chat** compartible y **plugin de WordPress**.
+- **Canales:** WhatsApp como **dispositivo vinculado** (QR o código de 8 caracteres, sin navegador), **API oficial (Cloud API)** o **coexistencia oficial** (API + app WhatsApp Business en el mismo número), **widget web** para cualquier sitio, **página de chat** compartible y **plugin de WordPress**.
 - **Panel de administración** con usuarios: conversaciones en tiempo real (el equipo puede responder y tomar el control), catálogo con importación desde Excel/CSV e imágenes, base de conocimiento, clientes potenciales, consola de pruebas, registro de eventos y respaldos.
 - **Guardarraíles** para que el bot no responda temas ajenos al negocio: modo estricto, filtro previo con IA, protección contra manipulación (*prompt injection*), palabras bloqueadas, enlaces solo a dominios autorizados y límites de mensajes por contacto.
-- **Notas de voz e imágenes:** transcribe audios y entiende fotos que envía el cliente.
+- **Notas de voz, imágenes y archivos:** transcribe audios, entiende fotos y lee PDF, Word (.docx), Excel (.xlsx) y texto que envía el cliente, por WhatsApp, el chat web y la consola de pruebas. El contenido de los archivos pasa por los mismos filtros que los mensajes.
 - **Sin inventar:** el bot busca en el catálogo y la base de conocimiento antes de responder, y puede enviar la foto del producto.
 
 ---
@@ -38,10 +38,10 @@ Para desarrollar con recarga automática: `npm run dev`.
 **Vercel no sirve tal como está**, porque funciona distinto: no tiene un servidor encendido, sino funciones que se crean con cada visita y se apagan a los segundos, y su disco se borra. En Vercel:
 
 - la base de datos y las fotos se perderían en cada despliegue o reinicio;
-- el modo **QR de WhatsApp es imposible** (necesita un navegador abierto las 24 horas);
+- el modo **dispositivo vinculado de WhatsApp es imposible** (necesita una conexión abierta las 24 horas);
 - las respuestas en tiempo real del panel y la espera para agrupar mensajes seguidos dejan de funcionar bien.
 
-Para usar Vercel habría que reescribir partes: base de datos externa (Turso, Supabase o Neon), almacenamiento de archivos externo (Vercel Blob) y renunciar al modo QR. No vale la pena para este tipo de bot.
+Para usar Vercel habría que reescribir partes: base de datos externa (Turso, Supabase o Neon), almacenamiento de archivos externo (Vercel Blob) y renunciar al modo dispositivo vinculado. No vale la pena para este tipo de bot.
 
 **Recomendado:**
 
@@ -63,7 +63,6 @@ docker compose up -d --build
 
 - Los datos (base de datos, imágenes, sesión de WhatsApp) quedan en el volumen `chatbot-data`.
 - Pon delante un proxy con HTTPS (Caddy, Nginx, Traefik o el del proveedor) apuntando al puerto 3000. **WhatsApp Cloud API y el widget requieren HTTPS.**
-- Si solo usarás API oficial y widget (sin QR), puedes construir una imagen más liviana: `docker build --build-arg WITH_CHROMIUM=false .`
 
 ### En plataformas tipo Railway, Render o Fly.io
 
@@ -116,7 +115,7 @@ En el panel, el selector de modelo consulta la lista real de tu cuenta con la AP
 
 | Modo | Cuándo usarlo | Qué necesitas |
 |---|---|---|
-| **Código QR** | Para empezar rápido o con poco volumen. No es oficial: WhatsApp puede bloquear números con uso abusivo. | Escanear el QR en *Canales*. En Docker ya va incluido Chromium. |
+| **Dispositivo vinculado** | Para empezar rápido o con poco volumen. No es oficial: WhatsApp puede bloquear números con uso abusivo. | En *Canales*, escanear el QR o pedir un código de 8 caracteres con el número del negocio y escribirlo en el teléfono (*Dispositivos vinculados → Vincular con el número de teléfono*). Usa [Baileys](https://github.com/WhiskeySockets/Baileys): no abre ningún navegador. |
 | **API oficial (Cloud API)** | Volumen alto, estabilidad, botones interactivos. El número queda dedicado a la API. | App de Meta con WhatsApp, Phone Number ID, token permanente, App Secret y webhook. |
 | **Coexistencia oficial** | El negocio quiere seguir usando la app **WhatsApp Business** en el celular y además tener el bot en el mismo número. | Igual que la API oficial, conectando el número existente mediante *Embedded Signup*. Suscribe el webhook a `messages` y `smb_message_echoes`. |
 
@@ -127,7 +126,7 @@ En el panel, el selector de modelo consulta la lista real de tu cuenta con la AP
 3. Suscríbete a `messages` (y a `smb_message_echoes` si usas coexistencia).
 4. Pega el **App Secret** en el panel: con él se rechazan los webhooks que no vienen de Meta.
 
-**Atención humana:** cuando alguien del equipo responde desde el panel, desde el teléfono vinculado (QR) o desde la app WhatsApp Business (coexistencia), el bot se pausa en esa conversación durante las horas configuradas. Desde *Conversaciones* puedes pausarlo o reactivarlo cuando quieras.
+**Atención humana:** cuando alguien del equipo responde desde el panel, desde el teléfono vinculado o desde la app WhatsApp Business (coexistencia), el bot se pausa en esa conversación durante las horas configuradas. Desde *Conversaciones* puedes pausarlo o reactivarlo cuando quieras.
 
 ## Widget web y WordPress
 
@@ -147,7 +146,7 @@ src/
   ai/              Proveedores de IA (OpenAI y compatibles, Anthropic, Gemini) y transcripción
   bot/             Motor de conversación, agente con herramientas, prompt y guardarraíles
   catalog/         Catálogo, importación Excel/CSV e imágenes
-  channels/        WhatsApp QR, Cloud API / coexistencia y gestor de canales
+  channels/        WhatsApp (Baileys), Cloud API / coexistencia y gestor de canales
   conversations/   Conversaciones, mensajes, clientes potenciales y registro
   knowledge/       Base de conocimiento
   server/          API HTTP, autenticación y rutas del panel, widget y webhook
@@ -178,11 +177,12 @@ tests/             Pruebas automáticas (unitarias y de extremo a extremo con IA
 - Las API keys y tokens se guardan **cifrados** (AES-256-GCM) y nunca se devuelven al panel.
 - Contraseñas con *scrypt*, sesiones con cookie `httpOnly`, protección CSRF y límite de intentos de inicio de sesión.
 - Los webhooks de Meta se verifican con la firma `X-Hub-Signature-256`.
-- Los archivos que envían los clientes (audios, fotos) solo se ven desde el panel con sesión iniciada.
+- Los archivos que envían los clientes (audios, fotos, documentos) solo se ven desde el panel con sesión iniciada. En el chat web se aceptan hasta 10 MB por archivo y 8 archivos por minuto.
 - Las conversaciones contienen datos personales: informa a los usuarios según la ley de protección de datos de tu país (en Colombia, Ley 1581 de 2012) y protege el acceso al servidor.
 
 ## Limitaciones conocidas
 
 - Pensado para **una instancia por negocio** (SQLite). Para varios negocios, despliega una instancia por cliente.
-- El modo QR depende de WhatsApp Web; puede dejar de funcionar si WhatsApp cambia su web, hasta que se actualice `whatsapp-web.js`.
-- Algunas dependencias de `whatsapp-web.js` (puppeteer) tienen avisos de `npm audit` que no afectan el uso del bot. Si no usas el modo QR puedes desinstalarlo: `npm uninstall whatsapp-web.js`.
+- El modo dispositivo vinculado usa el mismo protocolo que WhatsApp Web; si WhatsApp lo cambia, puede fallar hasta que se actualice `baileys` (`npm update baileys`).
+- Al pasar de la versión con Chromium a Baileys, cada número vinculado debe vincularse otra vez (QR o código). El historial de conversaciones se conserva.
+- No lee archivos .doc, .xls, PowerPoint ni PDF escaneados (sin texto): el bot pide que lo envíen en otro formato o como foto. Los videos no se analizan.

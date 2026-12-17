@@ -60,7 +60,6 @@ const schema = z.object({
   WA_VERIFY_TOKEN: optional,
   WA_GRAPH_VERSION: optional,
   WA_BUSINESS_ACCOUNT_ID: optional,
-  CHROME_PATH: optional,
 });
 
 const parsed = schema.safeParse(process.env);
